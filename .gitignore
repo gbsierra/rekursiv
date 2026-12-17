@@ -1,0 +1,15 @@
+.venv/
+.pytest_cache/
+.scratch/
+__pycache__/
+*.py[cod]
+.coverage
+htmlcov/
+
+# Local credentials and operator-only configuration.
+.env
+.env.*
+!.env.example
+
+_archive/
+
