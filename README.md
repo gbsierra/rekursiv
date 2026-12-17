@@ -1,9 +1,7 @@
-<div align="center">
-  <font size="6"><strong>rekursiv</strong></font>
-</div>
+<h1 align="center">rekursiv</h1>
 
 <p align="center">
-  <img src="https://rekursiv.ai/assets/rekursiv-site-2/img/6c29253527aeeb36.svg" alt="Rekursiv AI" width="100" style="transform: translateX(-8px);">
+  <img src="https://rekursiv.ai/assets/rekursiv-site-2/img/6c29253527aeeb36.svg" alt="Rekursiv AI" width="100">
 </p>
 
 <div align="center">
