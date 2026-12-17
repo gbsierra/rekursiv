@@ -1,12 +1,15 @@
-<p align="center">
-  <img src="https://rekursiv.ai/assets/rekursiv-site-2/img/6c29253527aeeb36.svg" alt="Rekursiv AI" width="140">
-</p>
-
-<h1 align="center">rekursiv</h1>
+<div align="center">
+  <font size="6"><strong>rekursiv</strong></font>
+</div>
 
 <p align="center">
-  <strong>Reproducible autonomous AI research.</strong>
+  <img src="https://rekursiv.ai/assets/rekursiv-site-2/img/6c29253527aeeb36.svg" alt="Rekursiv AI" width="100" style="transform: translateX(-8px);">
 </p>
+
+<div align="center">
+  <strong>Wonder? Test. Discover!</strong><br>
+  <sub>Reproducible autonomous AI research.</sub>
+</div>
 
 <hr>
 
@@ -17,9 +20,8 @@
 </p>
 
 <p align="center">
-  A campaign starts with a goal and a starting point. Agents propose changes,
-  run experiments, evaluate the results, and use the evidence to choose the next
-  step.<br>
+  A campaign starts with a goal and starting point. Agents propose changes, run
+  experiments, evaluate results, and use evidence to choose what to try next.<br>
   The campaign may produce an improved model, training recipe, software system,
   or a new research finding.
 </p>
