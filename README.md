@@ -12,21 +12,22 @@
 <hr>
 
 <p align="center">
-  AI research is often an iterative process. A researcher proposes a change,
-  runs an experiment, studies the result, and decides what to try next.<br>
-  An autonomous research campaign does this loop with AI agents.
+  AI research is iterative. Researchers propose changes and run experiments.<br>
+  They study the results and decide what to try next.<br>
+  Autonomous campaigns use AI agents to run this loop.
 </p>
 
 <p align="center">
-  A campaign starts with a goal and starting point. Agents propose changes, run
-  experiments, evaluate results, and use evidence to choose what to try next.<br>
-  The campaign may produce an improved model, training recipe, software system,
-  or a new research finding.
+  A campaign starts with a goal and a starting point.<br>
+  Agents propose changes, run experiments, and evaluate results.<br>
+  Evidence guides the next step.<br>
+  A campaign may produce an improved model, training recipe, or software system.<br>
+  It may also produce a new research finding.
 </p>
 
 <p align="center">
-  This repository makes campaigns reproducible so contributors can rerun them,
-  compare variants, and improve the campaign process itself.
+  This repository makes campaigns reproducible.<br>
+  Contributors can rerun campaigns, compare variants, and improve the process.
 </p>
 
 <p align="center">
