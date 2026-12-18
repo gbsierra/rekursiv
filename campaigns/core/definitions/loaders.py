@@ -56,8 +56,8 @@ def _treatment_from_data(data: dict[str, Any], path: Path) -> TreatmentDefinitio
     _reject_unknown(
         data,
         {
-            "schema", "name", "description", "native_references", "native_overrides",
-            "native_args", "changes", "binding", "prompt", "integrations",
+            "schema", "name", "description", "native_references", "changes", "binding",
+            "prompt", "integrations",
         },
         "treatment",
         path,
@@ -73,8 +73,6 @@ def _treatment_from_data(data: dict[str, Any], path: Path) -> TreatmentDefinitio
         )
         for ref in data.get("native_references", [])
     )
-    overrides = _native_sequences(data.get("native_overrides", {}), "native_overrides", path)
-    native_args = _native_sequences(data.get("native_args", {}), "native_args", path)
     prompt_value = data.get("prompt")
     prompt = (path.parent / str(prompt_value)).resolve() if prompt_value else None
     integrations = tuple(_integration(item, path) for item in data.get("integrations", []))
@@ -83,8 +81,6 @@ def _treatment_from_data(data: dict[str, Any], path: Path) -> TreatmentDefinitio
         name=str(data["name"]),
         description=str(data["description"]),
         native_references=refs,
-        native_overrides=overrides,
-        native_args=native_args,
         changes=dict(data.get("changes", {})),
         binding=binding,
         prompt=prompt,
@@ -103,17 +99,6 @@ def _integration(value: Any, path: Path) -> IntegrationSpec:
         settings=value.get("settings", {}),
         secret_names=tuple(str(item) for item in value.get("secret_names", [])),
     )
-
-
-def _native_sequences(value: Any, field: str, path: Path) -> dict[str, tuple[str, ...]]:
-    if not isinstance(value, dict):
-        raise ValueError(f"{field} must be a mapping of native owner to argument lists: {path}")
-    result: dict[str, tuple[str, ...]] = {}
-    for owner, args in value.items():
-        if not isinstance(args, list) or any(not isinstance(arg, str) for arg in args):
-            raise ValueError(f"{field}.{owner} must be a list of strings: {path}")
-        result[str(owner)] = tuple(args)
-    return result
 
 
 def load_eval(path: Path) -> EvalDefinition:
@@ -183,15 +168,37 @@ def _reject_unknown(
 
 def load_benchmark(path: Path) -> BenchmarkDefinition:
     path, data = _read(path)
+    _reject_unknown(
+        data,
+        {
+            "schema", "name", "version", "status", "objective", "runner", "acquisition",
+            "source_lock", "source_locks", "source_manifest", "source_manifests",
+            "generated_output", "smoke", "components", "scorer", "aggregation",
+        },
+        "benchmark",
+        path,
+    )
+    if data.get("schema") != "rekursiv.benchmark.v1":
+        raise ValueError(f"unsupported benchmark schema {data.get('schema')!r}: {path}")
     components = tuple(
         BenchmarkComponent(name=str(item["name"]), tasks=tuple(str(task) for task in item.get("tasks", [])))
         for item in data.get("components", [])
     )
     if not components:
         components = (BenchmarkComponent(name=str(data["name"]), tasks=(str(data.get("objective", data["name"])),)),)
+    source_locks = data.get("source_locks", {})
+    if not isinstance(source_locks, dict):
+        raise ValueError(f"benchmark source_locks must be a mapping: {path}")
+    metadata = {
+        key: data[key]
+        for key in ("source_lock", "source_manifest", "source_manifests", "generated_output", "smoke")
+        if key in data
+    }
     return BenchmarkDefinition(
         name=str(data["name"]), objective=str(data["objective"]), components=components,
-        aggregation=str(data.get("aggregation", "mean")), source_locks=data.get("source_locks", {}),
+        aggregation=str(data.get("aggregation", "mean")), source_locks=source_locks,
+        schema=str(data["schema"]), version=data.get("version"), status=data.get("status"),
+        runner=data.get("runner"), acquisition=data.get("acquisition"), metadata=metadata,
     )
 
 

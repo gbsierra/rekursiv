@@ -33,7 +33,7 @@ from campaigns.core.runtime.pipeline import (
 )
 from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor
 from campaigns.core.evaluation.reports import EvalReport, build_report, write_report
-from campaigns.core.runtime.bindings import load_runtime_binding
+from campaigns.core.adapters.trackinizer_runtime import load_runtime_binding
 from campaigns.core.definitions.loaders import (
     load_benchmark,
     load_eval,

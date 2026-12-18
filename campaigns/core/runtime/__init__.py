@@ -11,7 +11,7 @@ from campaigns.core.runtime.pipeline import (
     run_campaign,
 )
 from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor
-from campaigns.core.runtime.bindings import load_runtime_binding
+from campaigns.core.adapters.trackinizer_runtime import load_runtime_binding
 
 __all__ = [
     "IntegrationSpec",

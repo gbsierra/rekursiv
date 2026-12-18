@@ -54,8 +54,6 @@ class TreatmentDefinition:
     name: str
     description: str
     native_references: tuple[NativeReference, ...] = ()
-    native_overrides: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    native_args: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     changes: Mapping[str, Any] = field(default_factory=dict)
     binding: TreatmentBinding = field(default_factory=TreatmentBinding)
     prompt: Path | None = None
@@ -64,13 +62,6 @@ class TreatmentDefinition:
     def __post_init__(self) -> None:
         if not self.name.strip() or not self.description.strip():
             raise ValueError("treatment name and description must not be empty")
-        for field_name, values in (
-            ("native_overrides", self.native_overrides),
-            ("native_args", self.native_args),
-        ):
-            for owner, args in values.items():
-                if not owner.strip() or any(not isinstance(arg, str) for arg in args):
-                    raise ValueError(f"{field_name} must map owners to string sequences")
         if not isinstance(self.binding, TreatmentBinding):
             raise ValueError("treatment binding must be a TreatmentBinding")
         if self.prompt is not None and not self.prompt.is_file():

@@ -4,7 +4,6 @@ from pathlib import Path
 from campaigns.core.definitions.eval import TreatmentBinding, TreatmentDefinition
 from campaigns.core.evidence.receipts import RunReceipt
 from campaigns.core.runtime.pipeline import CampaignPackage, EvalPackage, run_campaign
-from campaigns.core.adapters.trackinizer import TrackinizerTarget
 from campaigns.core.runtime.pipeline import RuntimeBinding
 from campaigns.core.evidence.receipts import load_receipts
 
@@ -56,10 +55,12 @@ inputs:
         """schema: rekursiv.treatment.v1
 name: candidate
 description: Candidate treatment
-native_overrides:
-  priml: ["optimizer.lr=0.1"]
-native_args:
-  sagent: ["--model", "openai/sol"]
+binding:
+  native:
+    priml:
+      overrides: ["optimizer.lr=0.1"]
+    sagent:
+      args: ["--model", "openai/sol"]
 """,
         encoding="utf-8",
     )
@@ -80,24 +81,19 @@ treatments: [treatment.yaml]
         executor=executor,
     )
 
-    assert executor.treatments[0].native_overrides["priml"] == ("optimizer.lr=0.1",)
-    assert executor.treatments[0].native_args["sagent"] == ("--model", "openai/sol")
+    assert executor.treatments[0].binding.native["priml"]["overrides"] == ["optimizer.lr=0.1"]
+    assert executor.treatments[0].binding.native["sagent"]["args"] == ["--model", "openai/sol"]
     assert result.receipts[0].input_digests == {"fixture": digest}
 
 
-def test_pipeline_resolves_treatment_runtime_target(tmp_path: Path) -> None:
-    target = TrackinizerTarget(
-        command=("trackinizer",),
-        database_args=("--engine", "pglite"),
-        profile="baseline",
-        graph="graph-a",
-    )
+def test_pipeline_resolves_opaque_runtime_target() -> None:
+    target = object()
     treatment = TreatmentDefinition(
         name="baseline",
         description="baseline",
         binding=TreatmentBinding(runtime_target="baseline"),
     )
-    assert RuntimeBinding(targets={"baseline": target}).trackinizer_for(treatment) is target
+    assert RuntimeBinding(targets={"baseline": target}).target_for(treatment) is target
 
 
 def test_pipeline_keeps_non_trackinizer_targets_opaque() -> None:
@@ -109,6 +105,24 @@ def test_pipeline_keeps_non_trackinizer_targets_opaque() -> None:
     target = object()
     runtime = RuntimeBinding(targets={"native": target})
     assert runtime.target_for(treatment) is target
+
+
+def test_runtime_binding_allowlists_local_launcher_environment() -> None:
+    runtime = RuntimeBinding(
+        launcher_environment={"PYTHONPATH": "/opt/sagent"},
+        launcher_environment_inherit=("HOME", "PATH"),
+        launcher_environment_required=("HOME", "PATH"),
+    )
+
+    environment = runtime.local_launcher_environment(
+        {"HOME": "/home/test", "PATH": "/usr/bin", "SECRET_TOKEN": "do-not-pass"}
+    )
+
+    assert environment == {
+        "HOME": "/home/test",
+        "PATH": "/usr/bin",
+        "PYTHONPATH": "/opt/sagent",
+    }
 
 
 def test_pipeline_stages_selected_treatments_and_reuses_prior_receipts(tmp_path: Path) -> None:

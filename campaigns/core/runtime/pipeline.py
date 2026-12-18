@@ -20,10 +20,6 @@ from campaigns.core.evaluation.reports import EvalReport, build_report, write_re
 from campaigns.core.evidence.receipts import RunReceipt, load_receipts, merge_receipts
 from campaigns.core.evidence.inputs import InputResolver, resolve_input
 from campaigns.core.runtime.integrations import validate_integrations
-from campaigns.core.adapters.trackinizer import (
-    TrackinizerTarget,
-    validate_trackinizer_target,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,31 +59,52 @@ class RuntimeBinding:
     """
 
     values: Mapping[str, str] = field(default_factory=dict)
-    native_overrides: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    native_args: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    trackinizer: TrackinizerTarget | None = None
+    session_environment: Mapping[str, str] = field(default_factory=dict)
+    """Explicit non-secret variables sent to the remote native session."""
+    launcher_environment: Mapping[str, str] = field(default_factory=dict)
+    """Explicit non-secret variables set in the local launcher process."""
+    launcher_environment_inherit: tuple[str, ...] = (
+        "HOME", "PATH", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "USER", "LANG", "LC_ALL"
+    )
+    """Names allowed to pass from the operator shell to the local launcher."""
+    launcher_environment_required: tuple[str, ...] = ("HOME", "PATH")
+    """Names that must exist in the operator shell."""
+    native: Mapping[str, object] = field(default_factory=dict)
     targets: Mapping[str, object] = field(default_factory=dict)
+    default_target: object | None = None
+
+    def local_launcher_environment(self, base: Mapping[str, str]) -> dict[str, str]:
+        """Build the KnowOp launcher environment from an explicit allowlist.
+
+        A campaign must opt into every inherited variable.  This keeps local
+        credentials and unrelated shell state out of native launchers while
+        still allowing an operator to pass stable paths such as ``HOME`` and
+        ``PYTHONPATH`` when the native tool requires them.
+        """
+        missing = sorted(name for name in self.launcher_environment_required if name not in base)
+        if missing:
+            raise ValueError(
+                "launcher environment is missing required inherited variables: "
+                + ", ".join(missing)
+            )
+        result = {
+            name: base[name]
+            for name in self.launcher_environment_inherit
+            if name in base
+        }
+        result.update({str(name): str(value) for name, value in self.launcher_environment.items()})
+        return result
 
     def target_for(self, treatment: TreatmentDefinition) -> object | None:
         """Select an opaque runtime target for a treatment."""
         if treatment.binding.runtime_target is None:
-            return None
+            return self.default_target
         target = self.targets.get(treatment.binding.runtime_target)
         if target is None:
             raise ValueError(
                 f"no runtime target named {treatment.binding.runtime_target!r} is configured"
             )
         return target
-
-    def trackinizer_for(self, treatment: TreatmentDefinition) -> TrackinizerTarget | None:
-        """Resolve a Trackinizer target for adapters that use Trackinizer."""
-        target = self.target_for(treatment)
-        if target is None:
-            return self.trackinizer
-        if not isinstance(target, TrackinizerTarget):
-            raise TypeError("selected runtime target is not a TrackinizerTarget")
-        return target
-
 
 @dataclass(frozen=True, slots=True)
 class CampaignContext:
@@ -97,7 +114,6 @@ class CampaignContext:
     skills: tuple[Path, ...]
     changes: Mapping[str, object]
     integrations: tuple[IntegrationSpec, ...] = ()
-    trackinizer: TrackinizerTarget | None = None
     environment: Mapping[str, str] = field(default_factory=dict)
     session_environment: Mapping[str, str] = field(default_factory=dict)
 
@@ -159,22 +175,11 @@ def run_campaign(
     input_digests = _verify_declared_inputs(campaign, evaluation, input_resolver)
     receipts_list: list[RunReceipt] = []
     for treatment in selected:
-        selected_target = binding.target_for(treatment)
-        trackinizer_target = binding.trackinizer
-        if selected_target is not None:
-            if isinstance(selected_target, TrackinizerTarget):
-                validate_trackinizer_target(selected_target)
-                trackinizer_target = selected_target
-            else:
-                # Non-Trackinizer adapters receive the opaque target through
-                # RuntimeBinding and own its validation.
-                trackinizer_target = None
         context = _context_for(
             campaign,
             treatment,
-            trackinizer_target,
             treatment_environment,
-            runtime_environment=binding.values,
+            runtime_environment=binding.session_environment,
         )
         receipt = executor.execute(
             campaign=campaign,
@@ -242,15 +247,13 @@ def _verify_declared_inputs(
 def _context_for(
     campaign: CampaignPackage | None,
     treatment: TreatmentDefinition,
-    trackinizer: TrackinizerTarget | None,
     treatment_environment: Callable[[TreatmentDefinition], Mapping[str, str]] | None,
     runtime_environment: Mapping[str, str] | None = None,
 ) -> CampaignContext:
-    environment = dict(runtime_environment or {})
-    session_environment: dict[str, str] = {}
+    session_environment: dict[str, str] = dict(runtime_environment or {})
     if treatment_environment:
         session_environment.update(treatment_environment(treatment))
-        environment.update(session_environment)
+    environment = dict(session_environment)
     if campaign is None:
         prompt = ""
         skills: tuple[Path, ...] = ()
@@ -275,7 +278,6 @@ def _context_for(
         skills=skills,
         changes=treatment.changes,
         integrations=treatment.integrations,
-        trackinizer=trackinizer,
         environment=environment,
         session_environment=session_environment,
     )

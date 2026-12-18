@@ -62,3 +62,35 @@ binding:
     treatment = load_treatment(path)
     assert treatment.binding.native["arm"] == "bounded"
     assert treatment.binding.runtime_target == "bounded"
+
+
+def test_benchmark_loader_preserves_contract_metadata_and_rejects_unknown_fields(tmp_path) -> None:
+    from campaigns.core import load_benchmark
+
+    path = tmp_path / "benchmark.yaml"
+    path.write_text(
+        """schema: rekursiv.benchmark.v1
+name: example-benchmark
+version: 0.1
+status: experimental
+objective: Measure the example
+runner: runner.py
+acquisition: acquisition.yaml
+source_manifest: manifest.json
+""",
+        encoding="utf-8",
+    )
+
+    benchmark = load_benchmark(path)
+
+    assert benchmark.schema == "rekursiv.benchmark.v1"
+    assert benchmark.runner == "runner.py"
+    assert benchmark.metadata["source_manifest"] == "manifest.json"
+
+    path.write_text(path.read_text(encoding="utf-8") + "unknown: true\n", encoding="utf-8")
+    try:
+        load_benchmark(path)
+    except ValueError as error:
+        assert "unknown benchmark fields" in str(error)
+    else:
+        raise AssertionError("unknown benchmark fields should be rejected")

@@ -22,6 +22,19 @@ from campaigns.core.runtime.pipeline import CampaignContext, CampaignPackage, Ev
 from campaigns.core.definitions.eval import TreatmentDefinition
 
 
+def _native_sequence(source: object, owner: str, key: str) -> tuple[str, ...]:
+    """Read one adapter-owned argument sequence from opaque native data."""
+    if not isinstance(source, dict):
+        return ()
+    section = source.get(owner, {})
+    if not isinstance(section, dict):
+        return ()
+    values = section.get(key, ())
+    if not isinstance(values, (list, tuple)) or any(not isinstance(value, str) for value in values):
+        raise ValueError(f"native.{owner}.{key} must be a sequence of strings")
+    return tuple(values)
+
+
 class PriMLExecutor(NativeExecutor):
     """Execute a campaign's declared PriML factory through PriML's CLI."""
 
@@ -45,8 +58,8 @@ class PriMLExecutor(NativeExecutor):
         priml_source = values.get("priml_source")
         experiment = NativeExperimentRef(
             factory=FactoryReference(owner=campaign.manifest.substrate_owner, name=campaign.manifest.substrate_factory),
-            overrides=tuple(runtime.native_overrides.get("priml", ()))
-            + tuple(treatment.native_overrides.get("priml", ())),
+            overrides=_native_sequence(runtime.native, "priml", "overrides")
+            + _native_sequence(treatment.binding.native, "priml", "overrides"),
         )
 
         try:
@@ -117,18 +130,12 @@ class KnowOpExecutor(NativeExecutor):
             / treatment.name
             / run_id
         )
-        args = tuple(runtime.native_args.get("sagent", ())) + tuple(
-            treatment.native_args.get("sagent", ())
+        args = _native_sequence(runtime.native, "sagent", "args") + _native_sequence(
+            treatment.binding.native, "sagent", "args"
         )
         try:
-            environment = {**os.environ, **values, **context.environment}
-            if context.trackinizer is not None:
-                if context.trackinizer.profile:
-                    environment["TRACKINIZER_PROFILE"] = context.trackinizer.profile
-                if context.trackinizer.url:
-                    environment["TRACKINIZER_URL"] = context.trackinizer.url
-                if context.trackinizer.graph:
-                    environment["TRACKINIZER_GRAPH"] = context.trackinizer.graph
+            environment = runtime.local_launcher_environment(os.environ)
+            session_environment = dict(context.session_environment)
             result = run_knowop(
                 KnowOpRunSpec(
                     knowop=Path(values.get("knowop", "knowop")),
@@ -137,7 +144,7 @@ class KnowOpExecutor(NativeExecutor):
                     profile=values.get("knowop_profile"),
                     host=values.get("knowop_host"),
                     environment=environment,
-                    session_environment=context.session_environment,
+                    session_environment=session_environment,
                     timeout_seconds=(
                         float(values["timeout_seconds"])
                         if values.get("timeout_seconds")

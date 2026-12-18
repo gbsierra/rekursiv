@@ -7,7 +7,7 @@ from pathlib import Path
 
 from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor
 from campaigns.core.runtime.pipeline import CampaignPackage, EvalPackage, RuntimeBinding, run_campaign
-from campaigns.core.runtime.bindings import load_runtime_binding
+from campaigns.core.adapters.trackinizer_runtime import load_runtime_binding
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -29,11 +29,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     values = {"output_dir": str(args.output_dir)}
+    session_environment = {}
     for item in args.env:
         if "=" not in item or not item.split("=", 1)[0].strip():
             parser.error("--env must use KEY=VALUE")
         key, value = item.split("=", 1)
-        values[key] = value
+        session_environment[key] = value
     if args.priml_source:
         values["priml_source"] = str(args.priml_source)
     if args.python:
@@ -58,9 +59,16 @@ def main(argv: list[str] | None = None) -> int:
         executor=KnowOpExecutor() if args.executor == "knowop" else PriMLExecutor(),
         runtime=RuntimeBinding(
             values=runtime.values,
-            native_overrides={"priml": tuple(args.override)},
-            native_args={"sagent": tuple(args.sagent_arg)},
+            session_environment={**runtime.session_environment, **session_environment},
+            launcher_environment=runtime.launcher_environment,
+            launcher_environment_inherit=runtime.launcher_environment_inherit,
+            launcher_environment_required=runtime.launcher_environment_required,
+            native={
+                "priml": {"overrides": tuple(args.override)},
+                "sagent": {"args": tuple(args.sagent_arg)},
+            },
             targets=runtime.targets,
+            default_target=runtime.default_target,
         ),
         treatments=treatments,
         receipt_dir=args.output_dir / "receipts",
