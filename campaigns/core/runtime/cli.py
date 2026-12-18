@@ -7,6 +7,7 @@ from pathlib import Path
 
 from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor
 from campaigns.core.runtime.pipeline import CampaignPackage, EvalPackage, RuntimeBinding, run_campaign
+from campaigns.core.runtime.bindings import load_runtime_binding
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -17,14 +18,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--priml-source", type=Path)
     parser.add_argument("--python", type=Path)
     parser.add_argument("--executor", choices=("priml", "knowop"), default="priml")
+    parser.add_argument("--runtime", type=Path)
+    parser.add_argument("--treatment")
     parser.add_argument("--knowop", type=Path, default=Path("knowop"))
     parser.add_argument("--knowop-profile")
     parser.add_argument("--knowop-host")
     parser.add_argument("--sagent-arg", action="append", default=[])
     parser.add_argument("--override", action="append", default=[])
+    parser.add_argument("--env", action="append", default=[], metavar="KEY=VALUE")
     args = parser.parse_args(argv)
 
     values = {"output_dir": str(args.output_dir)}
+    for item in args.env:
+        if "=" not in item or not item.split("=", 1)[0].strip():
+            parser.error("--env must use KEY=VALUE")
+        key, value = item.split("=", 1)
+        values[key] = value
     if args.priml_source:
         values["priml_source"] = str(args.priml_source)
     if args.python:
@@ -35,20 +44,35 @@ def main(argv: list[str] | None = None) -> int:
             values["knowop_profile"] = args.knowop_profile
         if args.knowop_host:
             values["knowop_host"] = args.knowop_host
+    runtime = load_runtime_binding(args.runtime, values=values) if args.runtime else RuntimeBinding(values)
+    campaign = CampaignPackage.load(args.campaign)
+    evaluation = EvalPackage.load(args.evaluation)
+    treatments = evaluation.definition.treatments
+    if args.treatment:
+        treatments = tuple(item for item in treatments if item.name == args.treatment)
+        if not treatments:
+            parser.error(f"unknown treatment: {args.treatment}")
     result = run_campaign(
-        campaign=CampaignPackage.load(args.campaign),
-        evaluation=EvalPackage.load(args.evaluation),
+        campaign=campaign,
+        evaluation=evaluation,
         executor=KnowOpExecutor() if args.executor == "knowop" else PriMLExecutor(),
         runtime=RuntimeBinding(
-            values,
+            values=runtime.values,
             native_overrides={"priml": tuple(args.override)},
             native_args={"sagent": tuple(args.sagent_arg)},
+            targets=runtime.targets,
         ),
+        treatments=treatments,
         receipt_dir=args.output_dir / "receipts",
     )
     print(f"evaluation={result.report.evaluation}")
     print(f"winner={result.report.winner or 'undetermined'}")
-    return 0 if all(receipt.status == "complete" for receipt in result.receipts) else 1
+    # KnowOp submits an asynchronous Sagent session.  ``submitted`` is a
+    # successful native launch, even though its final campaign result is not
+    # available yet.  The caller can inspect the receipt/session id and run a
+    # later collection step.
+    accepted = {"complete", "submitted"}
+    return 0 if all(receipt.status in accepted for receipt in result.receipts) else 1
 
 
 if __name__ == "__main__":

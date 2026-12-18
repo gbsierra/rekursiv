@@ -1,11 +1,12 @@
 import hashlib
 from pathlib import Path
 
-from campaigns.core.definitions.eval import TreatmentDefinition
+from campaigns.core.definitions.eval import TreatmentBinding, TreatmentDefinition
 from campaigns.core.evidence.receipts import RunReceipt
 from campaigns.core.runtime.pipeline import CampaignPackage, EvalPackage, run_campaign
 from campaigns.core.adapters.trackinizer import TrackinizerTarget
 from campaigns.core.runtime.pipeline import RuntimeBinding
+from campaigns.core.evidence.receipts import load_receipts
 
 
 class _Executor:
@@ -52,7 +53,8 @@ inputs:
     eval_dir = tmp_path / "eval"
     eval_dir.mkdir()
     (eval_dir / "treatment.yaml").write_text(
-        """name: candidate
+        """schema: rekursiv.treatment.v1
+name: candidate
 description: Candidate treatment
 native_overrides:
   priml: ["optimizer.lr=0.1"]
@@ -83,7 +85,7 @@ treatments: [treatment.yaml]
     assert result.receipts[0].input_digests == {"fixture": digest}
 
 
-def test_pipeline_resolves_treatment_trackinizer_target(tmp_path: Path) -> None:
+def test_pipeline_resolves_treatment_runtime_target(tmp_path: Path) -> None:
     target = TrackinizerTarget(
         command=("trackinizer",),
         database_args=("--engine", "pglite"),
@@ -93,6 +95,91 @@ def test_pipeline_resolves_treatment_trackinizer_target(tmp_path: Path) -> None:
     treatment = TreatmentDefinition(
         name="baseline",
         description="baseline",
-        trackinizer_target="baseline",
+        binding=TreatmentBinding(runtime_target="baseline"),
     )
-    assert RuntimeBinding(trackinizer_targets={"baseline": target}).trackinizer_for(treatment) is target
+    assert RuntimeBinding(targets={"baseline": target}).trackinizer_for(treatment) is target
+
+
+def test_pipeline_keeps_non_trackinizer_targets_opaque() -> None:
+    treatment = TreatmentDefinition(
+        name="native",
+        description="native target",
+        binding=TreatmentBinding(runtime_target="native"),
+    )
+    target = object()
+    runtime = RuntimeBinding(targets={"native": target})
+    assert runtime.target_for(treatment) is target
+
+
+def test_pipeline_stages_selected_treatments_and_reuses_prior_receipts(tmp_path: Path) -> None:
+    campaign_dir = tmp_path / "campaign"
+    campaign_dir.mkdir()
+    (campaign_dir / "prompt.md").write_text("Prompt\n", encoding="utf-8")
+    (campaign_dir / "skill.md").write_text("Skill\n", encoding="utf-8")
+    (campaign_dir / "inputs.yaml").write_text("inputs: []\n", encoding="utf-8")
+    (campaign_dir / "campaign.yaml").write_text(
+        """schema: rekursiv.campaign.v1
+name: staged
+description: Staged campaign
+substrate:
+  owner: priml
+  factory: priml.example:exp
+prompt: prompt.md
+skills: [skill.md]
+inputs:
+  manifest: inputs.yaml
+""",
+        encoding="utf-8",
+    )
+    eval_dir = tmp_path / "eval"
+    eval_dir.mkdir()
+    (eval_dir / "eval.yaml").write_text(
+        """schema: rekursiv.eval.v1
+name: staged-eval
+objective: Compare staged arms
+campaign: ../campaign
+treatments:
+  - schema: rekursiv.treatment.v1
+    name: baseline
+    description: Baseline
+  - schema: rekursiv.treatment.v1
+    name: candidate
+    description: Candidate
+""",
+        encoding="utf-8",
+    )
+
+    class Executor(_Executor):
+        def execute(self, *, campaign, evaluation, treatment, runtime, context):
+            self.treatments.append(treatment)
+            return RunReceipt(
+                campaign_id=campaign.manifest.name,
+                run_id=treatment.name,
+                status="complete",
+                treatment=treatment.name,
+                metrics={"score": 1 if treatment.name == "baseline" else 2},
+            )
+
+    output = tmp_path / "receipts"
+    first = Executor()
+    first_result = run_campaign(
+        campaign=CampaignPackage.load(campaign_dir),
+        evaluation=EvalPackage.load(eval_dir),
+        executor=first,
+        treatments=(EvalPackage.load(eval_dir).definition.treatments[0],),
+        receipt_dir=output,
+    )
+    assert first_result.report.complete is False
+    assert first_result.report.winner is None
+
+    second = Executor()
+    second_result = run_campaign(
+        campaign=CampaignPackage.load(campaign_dir),
+        evaluation=EvalPackage.load(eval_dir),
+        executor=second,
+        treatments=(EvalPackage.load(eval_dir).definition.treatments[1],),
+        receipt_dir=output,
+    )
+    assert {receipt.treatment for receipt in load_receipts(output)} == {"baseline", "candidate"}
+    assert second_result.report.complete is True
+    assert second_result.report.winner == "candidate"

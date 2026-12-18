@@ -14,3 +14,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["campaigns"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["_archive", ".scratch"]

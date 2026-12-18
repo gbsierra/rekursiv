@@ -4,6 +4,8 @@ from campaigns.core.evidence import (
     InputResolver,
     git_revision,
     git_state,
+    load_receipts,
+    merge_receipts,
     resolve_input,
     sha256,
     verify_input,
@@ -30,6 +32,7 @@ from campaigns.core.runtime.pipeline import (
     run_campaign,
 )
 from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor
+from campaigns.core.evaluation.reports import EvalReport, build_report, write_report
 from campaigns.core.runtime.bindings import load_runtime_binding
 from campaigns.core.definitions.loaders import (
     load_benchmark,
@@ -71,6 +74,11 @@ __all__ = [
     "verify_inputs",
     "InputResolver",
     "resolve_input",
+    "load_receipts",
+    "merge_receipts",
+    "EvalReport",
+    "build_report",
+    "write_report",
     "validate_integrations",
     "load_benchmark",
     "load_eval",

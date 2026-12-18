@@ -16,8 +16,8 @@ from campaigns.core.definitions.eval import EvalDefinition, TreatmentDefinition
 from campaigns.core.definitions.integrations import IntegrationSpec
 from campaigns.core.definitions.manifest import CampaignManifest, load_campaign_manifest
 from campaigns.core.definitions.loaders import load_eval, load_input_refs
-from campaigns.core.evaluation.reports import EvalReport, build_report
-from campaigns.core.evidence.receipts import RunReceipt
+from campaigns.core.evaluation.reports import EvalReport, build_report, write_report
+from campaigns.core.evidence.receipts import RunReceipt, load_receipts, merge_receipts
 from campaigns.core.evidence.inputs import InputResolver, resolve_input
 from campaigns.core.runtime.integrations import validate_integrations
 from campaigns.core.adapters.trackinizer import (
@@ -56,23 +56,36 @@ class EvalPackage:
 
 @dataclass(frozen=True, slots=True)
 class RuntimeBinding:
-    """Operator-supplied runtime identity, separate from campaign metadata."""
+    """Operator-supplied runtime identity, separate from campaign metadata.
+
+    Targets are opaque to the generic pipeline. Native adapters decide what a
+    target object means; the core only selects it by the treatment binding.
+    """
 
     values: Mapping[str, str] = field(default_factory=dict)
     native_overrides: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     native_args: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     trackinizer: TrackinizerTarget | None = None
-    trackinizer_targets: Mapping[str, TrackinizerTarget] = field(default_factory=dict)
+    targets: Mapping[str, object] = field(default_factory=dict)
 
-    def trackinizer_for(self, treatment: TreatmentDefinition) -> TrackinizerTarget | None:
-        """Resolve the treatment's Trackinizer deployment, failing closed."""
-        if treatment.trackinizer_target is None:
-            return self.trackinizer
-        target = self.trackinizer_targets.get(treatment.trackinizer_target)
+    def target_for(self, treatment: TreatmentDefinition) -> object | None:
+        """Select an opaque runtime target for a treatment."""
+        if treatment.binding.runtime_target is None:
+            return None
+        target = self.targets.get(treatment.binding.runtime_target)
         if target is None:
             raise ValueError(
-                f"no Trackinizer target named {treatment.trackinizer_target!r} is configured"
+                f"no runtime target named {treatment.binding.runtime_target!r} is configured"
             )
+        return target
+
+    def trackinizer_for(self, treatment: TreatmentDefinition) -> TrackinizerTarget | None:
+        """Resolve a Trackinizer target for adapters that use Trackinizer."""
+        target = self.target_for(treatment)
+        if target is None:
+            return self.trackinizer
+        if not isinstance(target, TrackinizerTarget):
+            raise TypeError("selected runtime target is not a TrackinizerTarget")
         return target
 
 
@@ -86,10 +99,16 @@ class CampaignContext:
     integrations: tuple[IntegrationSpec, ...] = ()
     trackinizer: TrackinizerTarget | None = None
     environment: Mapping[str, str] = field(default_factory=dict)
+    session_environment: Mapping[str, str] = field(default_factory=dict)
 
 
 class NativeExecutor(Protocol):
-    """Boundary implemented by a native-stack launcher or integration."""
+    """Adapter boundary implemented by one native-stack launcher.
+
+    Implementations translate the typed treatment, campaign context, and
+    opaque runtime target into a native invocation, then return one standard
+    ``RunReceipt``. They do not own treatment iteration or report aggregation.
+    """
 
     def execute(
         self,
@@ -121,7 +140,7 @@ def run_campaign(
     receipt_dir: Path | None = None,
     input_resolver: InputResolver | None = None,
     treatment_environment: Callable[[TreatmentDefinition], Mapping[str, str]] | None = None,
-    require_all_treatments: bool = True,
+    require_all_treatments: bool = False,
 ) -> CampaignExecution:
     """Run an eval through an injected native executor.
 
@@ -136,13 +155,27 @@ def run_campaign(
     if campaign is None and definition.campaign is not None:
         raise ValueError("campaign package is required for an eval that references a campaign")
     binding = runtime or RuntimeBinding()
+    previous_receipts = load_receipts(receipt_dir) if receipt_dir is not None else ()
     input_digests = _verify_declared_inputs(campaign, evaluation, input_resolver)
     receipts_list: list[RunReceipt] = []
     for treatment in selected:
-        target = binding.trackinizer_for(treatment)
-        if target is not None:
-            validate_trackinizer_target(target)
-        context = _context_for(campaign, treatment, target, treatment_environment)
+        selected_target = binding.target_for(treatment)
+        trackinizer_target = binding.trackinizer
+        if selected_target is not None:
+            if isinstance(selected_target, TrackinizerTarget):
+                validate_trackinizer_target(selected_target)
+                trackinizer_target = selected_target
+            else:
+                # Non-Trackinizer adapters receive the opaque target through
+                # RuntimeBinding and own its validation.
+                trackinizer_target = None
+        context = _context_for(
+            campaign,
+            treatment,
+            trackinizer_target,
+            treatment_environment,
+            runtime_environment=binding.values,
+        )
         receipt = executor.execute(
             campaign=campaign,
             evaluation=evaluation,
@@ -157,16 +190,32 @@ def run_campaign(
         if receipt_dir is not None:
             destination = receipt_dir.expanduser().resolve()
             destination.mkdir(parents=True, exist_ok=True)
-            receipt.write(destination / f"{treatment.name}.json")
+            receipt.write(destination / _receipt_filename(treatment.name, receipt.run_id))
         receipts_list.append(receipt)
-    receipts = tuple(receipts_list)
+    receipts = merge_receipts(previous_receipts, receipts_list)
+    report = build_report(
+        definition, receipts, require_all_treatments=require_all_treatments
+    )
+    if receipt_dir is not None:
+        write_report(report, receipt_dir.expanduser().resolve() / "report.json")
     return CampaignExecution(
         evaluation=evaluation,
         receipts=receipts,
-        report=build_report(
-            definition, receipts, require_all_treatments=require_all_treatments
-        ),
+        report=report,
     )
+
+
+def _receipt_filename(treatment: str, run_id: str) -> str:
+    """Return a filesystem-safe unique filename for one native receipt."""
+    safe_treatment = "".join(
+        character if character.isalnum() or character in "-_" else "_"
+        for character in treatment
+    )
+    safe_run = "".join(
+        character if character.isalnum() or character in "-_" else "_"
+        for character in run_id
+    )
+    return f"{safe_treatment}-{safe_run}.json"
 
 
 def _verify_declared_inputs(
@@ -195,7 +244,13 @@ def _context_for(
     treatment: TreatmentDefinition,
     trackinizer: TrackinizerTarget | None,
     treatment_environment: Callable[[TreatmentDefinition], Mapping[str, str]] | None,
+    runtime_environment: Mapping[str, str] | None = None,
 ) -> CampaignContext:
+    environment = dict(runtime_environment or {})
+    session_environment: dict[str, str] = {}
+    if treatment_environment:
+        session_environment.update(treatment_environment(treatment))
+        environment.update(session_environment)
     if campaign is None:
         prompt = ""
         skills: tuple[Path, ...] = ()
@@ -204,10 +259,16 @@ def _context_for(
         skills = campaign.manifest.skills
     if treatment.prompt is not None:
         prompt += "\n\n" + treatment.prompt.read_text(encoding="utf-8")
+    # Campaigns may use a small, generic prompt-template surface.  The core
+    # performs substitution; it does not define the meaning of any campaign
+    # variable such as DP, Oscillator, or Free Idea.
+    variables = {str(key): str(value) for key, value in treatment.changes.items()}
+    variables.update({str(key): str(value) for key, value in environment.items()})
+    for name, value in variables.items():
+        prompt = prompt.replace("{{" + name + "}}", value)
     prompt += "\n\nCampaign skills (read these before acting):\n" + "\n".join(
         f"- {path}" for path in skills
     )
-    environment = dict(treatment_environment(treatment) if treatment_environment else {})
     validate_integrations(treatment.integrations)
     return CampaignContext(
         prompt=prompt,
@@ -216,6 +277,7 @@ def _context_for(
         integrations=treatment.integrations,
         trackinizer=trackinizer,
         environment=environment,
+        session_environment=session_environment,
     )
 
 

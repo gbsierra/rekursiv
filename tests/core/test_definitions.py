@@ -41,3 +41,24 @@ def test_eval_can_combine_campaign_benchmark_and_inputs() -> None:
         ),
     )
     assert report.winner == "candidate"
+
+
+def test_treatment_binding_is_preserved_as_declarative_data(tmp_path) -> None:
+    from campaigns.core import load_treatment
+
+    path = tmp_path / "treatment.yaml"
+    path.write_text(
+        """schema: rekursiv.treatment.v1
+name: bounded
+description: Bounded arm
+binding:
+  native:
+    arm: bounded
+  runtime:
+    target: bounded
+""",
+        encoding="utf-8",
+    )
+    treatment = load_treatment(path)
+    assert treatment.binding.native["arm"] == "bounded"
+    assert treatment.binding.runtime_target == "bounded"

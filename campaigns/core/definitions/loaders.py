@@ -8,7 +8,7 @@ from typing import Any
 import yaml
 
 from campaigns.core.definitions.benchmark import BenchmarkComponent, BenchmarkDefinition
-from campaigns.core.definitions.eval import EvalDefinition, TreatmentDefinition
+from campaigns.core.definitions.eval import EvalDefinition, TreatmentBinding, TreatmentDefinition
 from campaigns.core.definitions.inputs import InputRef
 from campaigns.core.definitions.native import NativeReference
 from campaigns.core.definitions.integrations import IntegrationSpec
@@ -53,6 +53,18 @@ def load_treatment(path: Path) -> TreatmentDefinition:
 
 
 def _treatment_from_data(data: dict[str, Any], path: Path) -> TreatmentDefinition:
+    _reject_unknown(
+        data,
+        {
+            "schema", "name", "description", "native_references", "native_overrides",
+            "native_args", "changes", "binding", "prompt", "integrations",
+        },
+        "treatment",
+        path,
+    )
+    schema = data.get("schema")
+    if schema != "rekursiv.treatment.v1":
+        raise ValueError(f"unsupported treatment schema {schema!r}: {path}")
     refs = tuple(
         NativeReference(
             owner=str(ref["owner"]),
@@ -66,6 +78,7 @@ def _treatment_from_data(data: dict[str, Any], path: Path) -> TreatmentDefinitio
     prompt_value = data.get("prompt")
     prompt = (path.parent / str(prompt_value)).resolve() if prompt_value else None
     integrations = tuple(_integration(item, path) for item in data.get("integrations", []))
+    binding = TreatmentBinding.from_mapping(data.get("binding", {}))
     return TreatmentDefinition(
         name=str(data["name"]),
         description=str(data["description"]),
@@ -73,13 +86,9 @@ def _treatment_from_data(data: dict[str, Any], path: Path) -> TreatmentDefinitio
         native_overrides=overrides,
         native_args=native_args,
         changes=dict(data.get("changes", {})),
+        binding=binding,
         prompt=prompt,
         integrations=integrations,
-        trackinizer_target=(
-            str(data["trackinizer_target"])
-            if data.get("trackinizer_target") is not None
-            else None
-        ),
     )
 
 
@@ -109,6 +118,34 @@ def _native_sequences(value: Any, field: str, path: Path) -> dict[str, tuple[str
 
 def load_eval(path: Path) -> EvalDefinition:
     path, data = _read(path)
+    _reject_unknown(
+        data,
+        {
+            "schema", "name", "version", "status", "objective", "campaign", "benchmark",
+            "runtime", "inputs", "treatments", "primary_metric",
+            "higher_is_better", "budget_usd", "controls", "runner", "execution",
+        },
+        "eval",
+        path,
+    )
+    if data.get("schema") != "rekursiv.eval.v1":
+        raise ValueError(f"unsupported eval schema {data.get('schema')!r}: {path}")
+    execution = data.get("execution", {})
+    if not isinstance(execution, dict):
+        raise ValueError(f"eval execution must be a mapping: {path}")
+    for field in ("prompts", "skills"):
+        values = execution.get(field, [])
+        if not isinstance(values, list) or any(not isinstance(item, str) for item in values):
+            raise ValueError(f"eval execution.{field} must be a list of paths: {path}")
+        missing = [item for item in values if not (path.parent / item).resolve().is_file()]
+        if missing:
+            raise FileNotFoundError(
+                f"eval execution.{field} references missing files in {path}: {', '.join(missing)}"
+            )
+    for field in ("runtime", "runner"):
+        value = data.get(field)
+        if value and not (path.parent / str(value)).resolve().is_file():
+            raise FileNotFoundError(f"eval {field} does not exist: {path.parent / str(value)}")
     raw_treatments = data.get("treatments", [])
     treatments = []
     for item in raw_treatments:
@@ -125,12 +162,23 @@ def load_eval(path: Path) -> EvalDefinition:
     inputs = tuple(InputRef(name=Path(str(item)).stem, kind="manifest", source=_ref(path.parent, str(item))) for item in raw_inputs)
     return EvalDefinition(
         name=str(data["name"]), objective=str(data["objective"]),
+        schema=str(data["schema"]), version=data.get("version"), status=data.get("status"),
+        runner=data.get("runner"),
         campaign=data.get("campaign"), benchmark=data.get("benchmark"), inputs=inputs,
         runtime=data.get("runtime"),
-        treatments=tuple(treatments), primary_metric=str(data.get("primary_metric", data.get("metric", "score"))),
+        treatments=tuple(treatments), primary_metric=str(data.get("primary_metric", "score")),
         higher_is_better=bool(data.get("higher_is_better", True)), budget_usd=data.get("budget_usd"),
         controls=dict(data.get("controls", {})),
+        execution=dict(execution),
     )
+
+
+def _reject_unknown(
+    data: dict[str, Any], allowed: set[str], kind: str, path: Path
+) -> None:
+    unknown = sorted(set(data) - allowed)
+    if unknown:
+        raise ValueError(f"unknown {kind} fields in {path}: {', '.join(unknown)}")
 
 
 def load_benchmark(path: Path) -> BenchmarkDefinition:

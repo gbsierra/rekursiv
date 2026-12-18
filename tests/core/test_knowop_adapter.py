@@ -24,6 +24,7 @@ def test_knowop_passes_sagent_args_to_native_cli(tmp_path: Path, monkeypatch) ->
             host="research-box",
             cwd=tmp_path,
             sagent_args=("--model", "openai/sol", "--max-budget-usd", "1"),
+            session_environment={"OPENAI_BASE_URL": "https://gateway.example/v1"},
             log_path=tmp_path / "knowop.log",
         )
     )
@@ -34,6 +35,8 @@ def test_knowop_passes_sagent_args_to_native_cli(tmp_path: Path, monkeypatch) ->
         "alpha.knowop.ai",
         "run",
         "--headless",
+        "--env",
+        "OPENAI_BASE_URL=https://gateway.example/v1",
         "--on",
         "research-box",
         "--cwd",

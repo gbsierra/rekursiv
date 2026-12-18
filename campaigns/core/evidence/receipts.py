@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Mapping
+import json
+from pathlib import Path
+from typing import Any, Iterable, Mapping
 
 from campaigns.core.evidence.artifacts import write_json
 
@@ -37,4 +39,30 @@ class RunReceipt:
         return write_json(destination, self.as_dict())
 
 
-__all__ = ["RunReceipt"]
+def load_receipts(directory: Path) -> tuple[RunReceipt, ...]:
+    """Load standard receipts from a staged eval output directory."""
+    if not directory.exists():
+        return ()
+    receipts: list[RunReceipt] = []
+    for path in sorted(directory.glob("*.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if payload.get("schema") != "rekursiv.run_receipt.v1":
+            continue
+        payload.pop("schema", None)
+        receipts.append(RunReceipt(**payload))
+    return tuple(receipts)
+
+
+def merge_receipts(*groups: Iterable[RunReceipt]) -> tuple[RunReceipt, ...]:
+    """Merge staged receipts while preserving independent repetitions."""
+    merged: dict[tuple[str | None, str], RunReceipt] = {}
+    for group in groups:
+        for receipt in group:
+            merged[(receipt.treatment, receipt.run_id)] = receipt
+    return tuple(merged.values())
+
+
+__all__ = ["RunReceipt", "load_receipts", "merge_receipts"]

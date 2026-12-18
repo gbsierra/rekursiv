@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterable
 
 from campaigns.core.definitions.eval import EvalDefinition
 from campaigns.core.evidence.receipts import RunReceipt
+from campaigns.core.evidence.artifacts import write_json
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,12 +26,22 @@ class EvalReport:
             return None
         return (max if self.higher_is_better else min)(self.rows, key=lambda row: row[1])[0]
 
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "schema": "rekursiv.eval_report.v1",
+            "evaluation": self.evaluation,
+            "rows": self.rows,
+            "winner": self.winner,
+            "higher_is_better": self.higher_is_better,
+            "complete": self.complete,
+        }
+
 
 def build_report(
     definition: EvalDefinition,
     receipts: Iterable[RunReceipt],
     *,
-    require_all_treatments: bool = True,
+    require_all_treatments: bool = False,
 ) -> EvalReport:
     """Aggregate numeric primary metrics without launching any native job."""
     grouped: dict[str, list[float]] = {}
@@ -58,4 +70,9 @@ def build_report(
     return EvalReport(definition.name, rows, definition.higher_is_better, complete)
 
 
-__all__ = ["EvalReport", "build_report"]
+def write_report(report: EvalReport, destination: Path) -> None:
+    """Persist the shared report representation."""
+    write_json(destination, report.as_dict())
+
+
+__all__ = ["EvalReport", "build_report", "write_report"]

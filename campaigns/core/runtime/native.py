@@ -137,6 +137,7 @@ class KnowOpExecutor(NativeExecutor):
                     profile=values.get("knowop_profile"),
                     host=values.get("knowop_host"),
                     environment=environment,
+                    session_environment=context.session_environment,
                     timeout_seconds=(
                         float(values["timeout_seconds"])
                         if values.get("timeout_seconds")

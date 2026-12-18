@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
 
@@ -34,6 +34,9 @@ class KnowOpRunSpec:
     profile: str | None = None
     host: str | None = None
     environment: Mapping[str, str] | None = None
+    """Environment for the local KnowOp launcher, not the remote session."""
+    session_environment: Mapping[str, str] = field(default_factory=dict)
+    """Explicit non-secret environment to carry into the remote session."""
     timeout_seconds: float | None = None
     log_path: Path | None = None
     stdin_text: str | None = None
@@ -61,6 +64,8 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
     if spec.profile:
         command.extend(("--profile", spec.profile))
     command.extend(("run", "--headless"))
+    for name, value in sorted(spec.session_environment.items()):
+        command.extend(("--env", f"{name}={value}"))
     if spec.host:
         command.extend(("--on", spec.host))
     if spec.cwd:
