@@ -98,3 +98,16 @@ def test_target_preflight_requires_ready_native_environment(tmp_path, monkeypatc
     )
     assert identity["graph"] == "systemone-aircopbench"
     assert (tmp_path / "evidence" / "trackinizer-target.json").is_file()
+
+
+def test_target_trax_invocation_isolates_target_from_launcher_pythonpath():
+    target = trackinizer.TrackinizerTarget(
+        command=("trackinizer",),
+        trax_command=("/opt/trackinizer/.venv/bin/trax",),
+        trax_environment_unset=("PYTHONPATH",),
+        database_args=("--engine", "pglite"),
+    )
+
+    assert target.trax_invocation() == (
+        "env -u PYTHONPATH /opt/trackinizer/.venv/bin/trax"
+    )

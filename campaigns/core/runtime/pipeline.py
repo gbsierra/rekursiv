@@ -14,12 +14,14 @@ from typing import Protocol
 
 from campaigns.core.definitions.eval import EvalDefinition, TreatmentDefinition
 from campaigns.core.definitions.integrations import IntegrationSpec
+from campaigns.core.definitions.native import NativeRuntimeTarget
 from campaigns.core.definitions.manifest import CampaignManifest, load_campaign_manifest
 from campaigns.core.definitions.loaders import load_eval, load_input_refs
 from campaigns.core.evaluation.reports import EvalReport, build_report, write_report
 from campaigns.core.evidence.receipts import RunReceipt, load_receipts, merge_receipts
 from campaigns.core.evidence.inputs import InputResolver, resolve_input
 from campaigns.core.runtime.integrations import validate_integrations
+from campaigns.core.runtime.native_runtime import validate_native_runtimes
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,9 +71,12 @@ class RuntimeBinding:
     """Names allowed to pass from the operator shell to the local launcher."""
     launcher_environment_required: tuple[str, ...] = ("HOME", "PATH")
     """Names that must exist in the operator shell."""
+    knowop_session_environment: str = "prompt"
+    """How KnowOp receives non-secret session settings: ``prompt`` or ``native``."""
     native: Mapping[str, object] = field(default_factory=dict)
     targets: Mapping[str, object] = field(default_factory=dict)
     default_target: object | None = None
+    native_runtimes: Mapping[str, NativeRuntimeTarget] = field(default_factory=dict)
 
     def local_launcher_environment(self, base: Mapping[str, str]) -> dict[str, str]:
         """Build the KnowOp launcher environment from an explicit allowlist.
@@ -105,6 +110,36 @@ class RuntimeBinding:
                 f"no runtime target named {treatment.binding.runtime_target!r} is configured"
             )
         return target
+
+
+def bind_runtime(
+    runtime: RuntimeBinding,
+    *,
+    values: Mapping[str, str] | None = None,
+    session_environment: Mapping[str, str] | None = None,
+    native: Mapping[str, object] | None = None,
+) -> RuntimeBinding:
+    """Return a runtime binding with extension-owned values merged in.
+
+    Native adapters use this to add their treatment-specific invocation data
+    without rebuilding or dropping unrelated operator/runtime settings.
+    """
+    merged_native = dict(runtime.native)
+    for owner, value in (native or {}).items():
+        previous = merged_native.get(owner)
+        if isinstance(previous, Mapping) and isinstance(value, Mapping):
+            merged_native[owner] = {**previous, **value}
+        else:
+            merged_native[owner] = value
+    return replace(
+        runtime,
+        values={**runtime.values, **(values or {})},
+        session_environment={
+            **runtime.session_environment,
+            **(session_environment or {}),
+        },
+        native=merged_native,
+    )
 
 @dataclass(frozen=True, slots=True)
 class CampaignContext:
@@ -171,6 +206,7 @@ def run_campaign(
     if campaign is None and definition.campaign is not None:
         raise ValueError("campaign package is required for an eval that references a campaign")
     binding = runtime or RuntimeBinding()
+    validate_native_runtimes(dict(binding.native_runtimes))
     previous_receipts = load_receipts(receipt_dir) if receipt_dir is not None else ()
     input_digests = _verify_declared_inputs(campaign, evaluation, input_resolver)
     receipts_list: list[RunReceipt] = []
@@ -290,5 +326,6 @@ __all__ = [
     "EvalPackage",
     "NativeExecutor",
     "RuntimeBinding",
+    "bind_runtime",
     "run_campaign",
 ]

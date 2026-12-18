@@ -9,6 +9,7 @@ Process placement and long-lived server lifecycle remain deployment concerns.
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -33,6 +34,8 @@ class TrackinizerTarget:
     """Explicit native Trackinizer environment and server identity."""
 
     command: tuple[str, ...]
+    trax_command: tuple[str, ...] = ()
+    trax_environment_unset: tuple[str, ...] = ()
     database_args: tuple[str, ...] = ()
     profile: str | None = None
     url: str | None = None
@@ -50,6 +53,24 @@ class TrackinizerTarget:
             raise ValueError("Trackinizer repository path must be absolute")
         if self.revision is not None and not self.revision.strip():
             raise ValueError("Trackinizer revision must not be empty")
+        if any(not item for item in self.trax_command):
+            raise ValueError("Trackinizer trax command must not contain empty arguments")
+        if any(not item or "=" in item for item in self.trax_environment_unset):
+            raise ValueError("Trackinizer trax environment names must be non-empty names")
+
+    def trax_invocation(self) -> str:
+        """Return a shell-safe command for the selected native ``trax`` client.
+
+        A remote Sagent host may need ``PYTHONPATH`` to import Sagent itself.
+        That path must not select a different Trackinizer package when the
+        agent invokes this target.  The target owns this small environment
+        boundary; campaign packages do not need to know why it is required.
+        """
+        command = self.trax_command or self.command
+        prefix = ["env"]
+        for name in self.trax_environment_unset:
+            prefix.extend(("-u", name))
+        return shlex.join([*prefix, *command])
 
 
 def inspect_trackinizer_target(

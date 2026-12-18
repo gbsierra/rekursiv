@@ -185,6 +185,7 @@ treatments:
     )
     assert first_result.report.complete is False
     assert first_result.report.winner is None
+    assert (output / "report.json").is_file()
 
     second = Executor()
     second_result = run_campaign(
@@ -197,3 +198,4 @@ treatments:
     assert {receipt.treatment for receipt in load_receipts(output)} == {"baseline", "candidate"}
     assert second_result.report.complete is True
     assert second_result.report.winner == "candidate"
+    assert (output / "report.json").is_file()

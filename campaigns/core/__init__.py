@@ -29,9 +29,12 @@ from campaigns.core.runtime.pipeline import (
     EvalPackage,
     NativeExecutor,
     RuntimeBinding,
+    bind_runtime,
     run_campaign,
 )
-from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor
+from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor, native_sequence
+from campaigns.core.runtime.native_runtime import validate_native_runtime, validate_native_runtimes
+from campaigns.core.definitions.native import NativeRuntimeTarget
 from campaigns.core.evaluation.reports import EvalReport, build_report, write_report
 from campaigns.core.adapters.trackinizer_runtime import load_runtime_binding
 from campaigns.core.definitions.loaders import (
@@ -64,9 +67,14 @@ __all__ = [
     "EvalPackage",
     "NativeExecutor",
     "RuntimeBinding",
+    "bind_runtime",
     "run_campaign",
     "PriMLExecutor",
+    "native_sequence",
     "KnowOpExecutor",
+    "NativeRuntimeTarget",
+    "validate_native_runtime",
+    "validate_native_runtimes",
     "load_runtime_binding",
     "sha256",
     "write_manifest",

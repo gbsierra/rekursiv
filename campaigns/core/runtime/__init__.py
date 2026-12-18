@@ -8,10 +8,12 @@ from campaigns.core.runtime.pipeline import (
     EvalPackage,
     NativeExecutor,
     RuntimeBinding,
+    bind_runtime,
     run_campaign,
 )
-from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor
+from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor, native_sequence
 from campaigns.core.adapters.trackinizer_runtime import load_runtime_binding
+from campaigns.core.runtime.preflight import DeploymentPreflightError, validate_knowop_topology
 
 __all__ = [
     "IntegrationSpec",
@@ -24,8 +26,12 @@ __all__ = [
     "EvalPackage",
     "NativeExecutor",
     "RuntimeBinding",
+    "bind_runtime",
     "run_campaign",
     "PriMLExecutor",
+    "native_sequence",
     "KnowOpExecutor",
     "load_runtime_binding",
+    "DeploymentPreflightError",
+    "validate_knowop_topology",
 ]

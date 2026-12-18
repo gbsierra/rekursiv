@@ -23,6 +23,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--knowop", type=Path, default=Path("knowop"))
     parser.add_argument("--knowop-profile")
     parser.add_argument("--knowop-host")
+    parser.add_argument("--knowop-remote-cwd", help="Host-side campaign checkout for remote KnowOp runs")
+    parser.add_argument(
+        "--time",
+        dest="time_limit",
+        help="KnowOp wall-clock limit; this is not passed to Sagent.",
+    )
     parser.add_argument("--sagent-arg", action="append", default=[])
     parser.add_argument("--override", action="append", default=[])
     parser.add_argument("--env", action="append", default=[], metavar="KEY=VALUE")
@@ -45,6 +51,10 @@ def main(argv: list[str] | None = None) -> int:
             values["knowop_profile"] = args.knowop_profile
         if args.knowop_host:
             values["knowop_host"] = args.knowop_host
+        if args.knowop_remote_cwd:
+            values["knowop_remote_cwd"] = args.knowop_remote_cwd
+        if args.time_limit:
+            values["time_limit"] = args.time_limit
     runtime = load_runtime_binding(args.runtime, values=values) if args.runtime else RuntimeBinding(values)
     campaign = CampaignPackage.load(args.campaign)
     evaluation = EvalPackage.load(args.evaluation)
@@ -63,12 +73,14 @@ def main(argv: list[str] | None = None) -> int:
             launcher_environment=runtime.launcher_environment,
             launcher_environment_inherit=runtime.launcher_environment_inherit,
             launcher_environment_required=runtime.launcher_environment_required,
+            knowop_session_environment=runtime.knowop_session_environment,
             native={
                 "priml": {"overrides": tuple(args.override)},
                 "sagent": {"args": tuple(args.sagent_arg)},
             },
             targets=runtime.targets,
             default_target=runtime.default_target,
+            native_runtimes=runtime.native_runtimes,
         ),
         treatments=treatments,
         receipt_dir=args.output_dir / "receipts",

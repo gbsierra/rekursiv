@@ -19,10 +19,11 @@ from campaigns.core.definitions.native import FactoryReference
 from campaigns.core.evidence.receipts import RunReceipt
 from campaigns.core.runtime.execution import NativeRunOptions, run_native
 from campaigns.core.runtime.pipeline import CampaignContext, CampaignPackage, EvalPackage, NativeExecutor, RuntimeBinding
+from campaigns.core.runtime.preflight import validate_knowop_topology
 from campaigns.core.definitions.eval import TreatmentDefinition
 
 
-def _native_sequence(source: object, owner: str, key: str) -> tuple[str, ...]:
+def native_sequence(source: object, owner: str, key: str) -> tuple[str, ...]:
     """Read one adapter-owned argument sequence from opaque native data."""
     if not isinstance(source, dict):
         return ()
@@ -58,8 +59,8 @@ class PriMLExecutor(NativeExecutor):
         priml_source = values.get("priml_source")
         experiment = NativeExperimentRef(
             factory=FactoryReference(owner=campaign.manifest.substrate_owner, name=campaign.manifest.substrate_factory),
-            overrides=_native_sequence(runtime.native, "priml", "overrides")
-            + _native_sequence(treatment.binding.native, "priml", "overrides"),
+            overrides=native_sequence(runtime.native, "priml", "overrides")
+            + native_sequence(treatment.binding.native, "priml", "overrides"),
         )
 
         try:
@@ -123,6 +124,7 @@ class KnowOpExecutor(NativeExecutor):
         if campaign is None:
             raise ValueError("KnowOp execution requires a campaign package")
         values = runtime.values
+        validate_knowop_topology(runtime=runtime, target=runtime.target_for(treatment))
         run_id = str(values.get("run_id", uuid.uuid4().hex))
         output_dir = (
             Path(values.get("output_dir", ".runs"))
@@ -130,28 +132,44 @@ class KnowOpExecutor(NativeExecutor):
             / treatment.name
             / run_id
         )
-        args = _native_sequence(runtime.native, "sagent", "args") + _native_sequence(
+        args = native_sequence(runtime.native, "sagent", "args") + native_sequence(
             treatment.binding.native, "sagent", "args"
         )
         try:
             environment = runtime.local_launcher_environment(os.environ)
             session_environment = dict(context.session_environment)
+            remote = bool(values.get("knowop_host"))
             result = run_knowop(
                 KnowOpRunSpec(
                     knowop=Path(values.get("knowop", "knowop")),
                     sagent_args=args,
-                    cwd=Path(values["cwd"]) if values.get("cwd") else None,
+                    cwd=(
+                        Path(values["launcher_cwd"])
+                        if values.get("launcher_cwd")
+                        else (Path(values["cwd"]) if not remote and values.get("cwd") else None)
+                    ),
+                    remote_cwd=(
+                        str(values["knowop_remote_cwd"])
+                        if values.get("knowop_remote_cwd")
+                        else (str(values["cwd"]) if not remote and values.get("cwd") else None)
+                    ),
                     profile=values.get("knowop_profile"),
                     host=values.get("knowop_host"),
                     environment=environment,
                     session_environment=session_environment,
+                    session_environment_mode=runtime.knowop_session_environment,
+                    system_prompt=context.prompt,
+                    time_limit=(
+                        str(values["time_limit"])
+                        if values.get("time_limit")
+                        else None
+                    ),
                     timeout_seconds=(
                         float(values["timeout_seconds"])
                         if values.get("timeout_seconds")
                         else None
                     ),
                     log_path=output_dir / "knowop.log",
-                    stdin_text=context.prompt,
                 )
             )
         except Exception as error:
@@ -195,4 +213,4 @@ def _read_metrics(path: Path | None) -> dict[str, object]:
     return value if isinstance(value, dict) else {"native": value}
 
 
-__all__ = ["KnowOpExecutor", "PriMLExecutor"]
+__all__ = ["KnowOpExecutor", "PriMLExecutor", "native_sequence"]

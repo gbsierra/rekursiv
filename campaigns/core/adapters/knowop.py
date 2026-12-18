@@ -33,13 +33,19 @@ class KnowOpRunSpec:
     cwd: Path | None = None
     profile: str | None = None
     host: str | None = None
+    remote_cwd: str | None = None
     environment: Mapping[str, str] | None = None
     """Environment for the local KnowOp launcher, not the remote session."""
     session_environment: Mapping[str, str] = field(default_factory=dict)
     """Explicit non-secret environment to carry into the remote session."""
+    session_environment_mode: str = "prompt"
+    """Whether to use native ``--env`` or the system-prompt channel."""
+    system_prompt: str = ""
+    """Campaign instructions appended through KnowOp's native Sagent flag."""
+    time_limit: str | None = None
+    """KnowOp's native wall-clock limit, passed before the ``--`` separator."""
     timeout_seconds: float | None = None
     log_path: Path | None = None
-    stdin_text: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,13 +70,21 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
     if spec.profile:
         command.extend(("--profile", spec.profile))
     command.extend(("run", "--headless"))
-    for name, value in sorted(spec.session_environment.items()):
-        command.extend(("--env", f"{name}={value}"))
+    if spec.time_limit:
+        command.extend(("--time", spec.time_limit))
+    if spec.session_environment_mode not in {"prompt", "native"}:
+        raise ValueError("session_environment_mode must be 'prompt' or 'native'")
+    if spec.session_environment_mode == "native":
+        for name, value in sorted(spec.session_environment.items()):
+            command.extend(("--env", f"{name}={value}"))
     if spec.host:
         command.extend(("--on", spec.host))
-    if spec.cwd:
-        command.extend(("--cwd", str(spec.cwd)))
-    command.extend(("--", *spec.sagent_args))
+    if spec.remote_cwd:
+        command.extend(("--cwd", spec.remote_cwd))
+    sagent_args = list(spec.sagent_args)
+    if spec.system_prompt:
+        sagent_args[0:0] = ["--append-system-prompt", spec.system_prompt]
+    command.extend(("--", *sagent_args))
 
     log_path = (spec.log_path or Path("knowop-run.log")).expanduser().resolve()
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -81,7 +95,6 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
         env=environment,
         capture_output=True,
         text=True,
-        input=spec.stdin_text,
         timeout=spec.timeout_seconds,
         check=False,
     )
