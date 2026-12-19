@@ -147,6 +147,11 @@ def load_case_manifest(path: Path) -> CaseManifest:
 def _panel_from_data(value: Any, path: Path, *, category: str | None = None) -> PanelDefinition:
     if not isinstance(value, dict):
         raise ValueError(f"benchmark panels must be mappings: {path}")
+    if "manifest" in value:
+        manifest = (path.parent / str(value["manifest"])).resolve()
+        if not manifest.is_file():
+            raise FileNotFoundError(f"benchmark panel manifest does not exist: {manifest}")
+        return load_panel_manifest(manifest, category=category)
     _reject_unknown(value, {"schema", "category", "name", "objective", "substrate", "cases", "case_manifests", "executor", "evaluator", "acquisition", "substrates", "recipe", "provenance_refs", "metrics", "suites", "resource_limits", "metadata", "selection"}, "benchmark panel", path)
     substrate = _substrate_from_data(value["substrate"], path) if value.get("substrate") is not None else None
     raw_substrates = value.get("substrates", [])

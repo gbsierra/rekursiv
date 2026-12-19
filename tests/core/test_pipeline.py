@@ -12,6 +12,38 @@ from campaigns.core.evidence.receipts import load_receipts
 from campaigns.core.runtime.results import ExecutionResult
 
 
+def test_native_input_contract_includes_nested_acquisition_manifest(tmp_path: Path) -> None:
+    from campaigns.core.runtime.native import _declared_input_contract
+
+    package = tmp_path / "campaign"
+    package.mkdir()
+    (package / "inputs.yaml").write_text(
+        "inputs:\n  dataset:\n    acquisition: acquisition.yaml\n", encoding="utf-8"
+    )
+    (package / "acquisition.yaml").write_text(
+        "revision: pinned-revision\nrequired_files: [manifest.json]\n", encoding="utf-8"
+    )
+    (package / "campaign.yaml").write_text(
+        """schema: rekursiv.campaign.v1
+name: example
+description: example
+substrate:
+  owner: native
+  factory: native:factory
+prompt: prompt.md
+skills: []
+inputs:
+  manifest: inputs.yaml
+""",
+        encoding="utf-8",
+    )
+    (package / "prompt.md").write_text("run", encoding="utf-8")
+
+    text = _declared_input_contract(CampaignPackage.load(package))
+    assert "revision: pinned-revision" in text
+    assert "required_files: [manifest.json]" in text
+
+
 class _Executor:
     def __init__(self) -> None:
         self.treatments: list[TreatmentDefinition] = []
@@ -116,6 +148,46 @@ def test_pipeline_resolves_opaque_runtime_target() -> None:
         binding=TreatmentBinding(runtime_target="baseline"),
     )
     assert RuntimeBinding(targets={"baseline": target}).target_for(treatment) is target
+
+
+def test_pipeline_rejects_distinct_names_for_same_identifiable_target() -> None:
+    from campaigns.core.adapters.trackinizer import TrackinizerTarget
+
+    target = TrackinizerTarget(
+        command=("trackinizer",),
+        database_args=("--engine", "pglite"),
+        graph="shared",
+    )
+    treatments = (
+        TreatmentDefinition(
+            "baseline",
+            "baseline",
+            binding=TreatmentBinding(runtime_target="baseline"),
+        ),
+        TreatmentDefinition(
+            "treatment",
+            "treatment",
+            binding=TreatmentBinding(runtime_target="treatment"),
+        ),
+    )
+    definition = EvalDefinition(
+        name="target-identity",
+        objective="reject accidental target aliasing",
+        benchmark="benchmark",
+        treatments=treatments,
+    )
+    evaluation = EvalPackage(root=Path("."), definition=definition)
+
+    class Executor:
+        def execute(self, *, campaign, evaluation, treatment, runtime, context):
+            return RunReceipt("campaign", treatment.name, "complete", treatment=treatment.name)
+
+    with pytest.raises(ValueError, match="same native identity"):
+        run_campaign(
+            evaluation=evaluation,
+            runtime=RuntimeBinding(targets={"baseline": target, "treatment": target}),
+            executor=Executor(),
+        )
 
 
 def test_pipeline_can_require_pinned_native_runtimes() -> None:

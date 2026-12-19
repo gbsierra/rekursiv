@@ -38,6 +38,8 @@ from benchmarks.core.acquisition import (
     AcquisitionSource,
     CacheAsset,
     CacheVerification,
+    resolve_data_root,
+    summarize_verifications,
     verify_cache_asset,
 )
 
@@ -50,6 +52,6 @@ __all__ = [
     "ProvenanceEntry", "ProvenanceRecord", "SubstrateReference", "SuiteDefinition",
     "build_benchmark_report", "load_benchmark", "load_case_manifest",
     "load_category_manifest", "load_panel_manifest", "load_panel_recipe",
-    "load_provenance_manifest", "load_split_manifest", "run_benchmark",
-    "verify_cache_asset",
+    "load_provenance_manifest", "load_split_manifest", "resolve_data_root",
+    "run_benchmark", "summarize_verifications", "verify_cache_asset",
 ]

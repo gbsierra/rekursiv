@@ -120,6 +120,7 @@ class RuntimeBinding:
     knowop_session_environment: str = "prompt"
     """How KnowOp receives non-secret session settings: ``prompt`` or ``native``."""
     knowop_connection_check: bool = False
+    knowop_manage_host: bool = False
     knowop_shutdown_grace_seconds: float = 0.0
     """Extra native wall-clock time reserved for final evidence bookkeeping."""
     native: Mapping[str, object] = field(default_factory=dict)
@@ -611,8 +612,6 @@ def _context_for(
         substrate_owner = None
         substrate_factory = None
     else:
-        substrate_owner = campaign.manifest.substrate_owner
-        substrate_factory = campaign.manifest.substrate_factory
         prompt_sources.append(campaign.manifest.prompt)
         prompt = campaign.manifest.prompt.read_text(encoding="utf-8")
         skills = campaign.manifest.skills

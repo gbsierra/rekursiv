@@ -8,10 +8,17 @@ run consumes it.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Literal
-
 import hashlib
+import os
+from pathlib import Path
+from typing import Any, Iterable, Literal
+
+
+def resolve_data_root(*parts: str) -> Path:
+    """Return the operator-local cache directory under ``REKURSIV_DATA_DIR``."""
+    base = os.environ.get("REKURSIV_DATA_DIR")
+    root = Path(base).expanduser() if base else Path.home() / ".cache" / "rekursiv"
+    return root.joinpath(*parts).resolve()
 
 
 def sha256(path: Path) -> str:
@@ -94,4 +101,34 @@ def verify_cache_asset(asset: CacheAsset) -> CacheVerification:
     return CacheVerification(asset.name, "available", path, observed_digest, observed_bytes)
 
 
-__all__ = ["AcquisitionSource", "CacheAsset", "CacheVerification", "verify_cache_asset"]
+def summarize_verifications(results: Iterable[CacheVerification]) -> dict[str, Any]:
+    """Summarize observable cache asset verifications without losing failures."""
+    items = tuple(results)
+    return {
+        "assets": [
+            {
+                "name": item.name,
+                "status": item.status,
+                "path": str(item.path),
+                "observed_digest": item.observed_digest,
+                "observed_bytes": item.observed_bytes,
+                "reason": item.reason,
+            }
+            for item in items
+        ],
+        "available": sum(item.status == "available" for item in items),
+        "missing": sum(item.status == "missing" for item in items),
+        "mismatch": sum(item.status == "mismatch" for item in items),
+        "complete": bool(items) and all(item.status == "available" for item in items),
+    }
+
+
+__all__ = [
+    "AcquisitionSource",
+    "CacheAsset",
+    "CacheVerification",
+    "resolve_data_root",
+    "sha256",
+    "summarize_verifications",
+    "verify_cache_asset",
+]

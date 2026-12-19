@@ -90,6 +90,13 @@ def load_campaign_manifest(path: Path) -> CampaignManifest:
     missing_paths = [label for label, candidate in path_checks if not candidate.is_file()]
     if missing_paths:
         raise FileNotFoundError(f"campaign manifest references missing files: {', '.join(missing_paths)}")
+    prompt_text = prompt.read_text(encoding="utf-8")
+    unsupported = _unsupported_prompt_overrides(prompt_text, supported_overrides)
+    if unsupported:
+        raise ValueError(
+            "campaign prompt requests native overrides not declared by its execution "
+            f"contract: {', '.join(unsupported)}: {path}"
+        )
     return CampaignManifest(
         schema=schema,
         name=values["name"],
@@ -107,6 +114,18 @@ def load_campaign_manifest(path: Path) -> CampaignManifest:
         },
         authoritative_artifacts=authoritative_artifacts,
     )
+
+
+def _unsupported_prompt_overrides(prompt: str, supported: list[str]) -> tuple[str, ...]:
+    """Find Configgle fields a prompt asks agents to override without declaring."""
+    import re
+
+    declared = set(supported)
+    found = {
+        match.group(1)
+        for match in re.finditer(r"--override\s+([A-Za-z_][A-Za-z0-9_.-]*)=", prompt)
+    }
+    return tuple(sorted(found - declared))
 
 
 __all__ = ["CampaignManifest", "load_campaign_manifest"]
