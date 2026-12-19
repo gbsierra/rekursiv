@@ -12,6 +12,7 @@ from campaigns.core.definitions.eval import EvalDefinition, TreatmentBinding, Tr
 from campaigns.core.definitions.inputs import InputRef
 from campaigns.core.definitions.native import NativeReference
 from campaigns.core.definitions.integrations import IntegrationSpec
+from campaigns.core.prompt_profile_loader import load_prompt_profile
 
 
 def _read(path: Path) -> tuple[Path, dict[str, Any]]:
@@ -56,8 +57,8 @@ def _treatment_from_data(data: dict[str, Any], path: Path) -> TreatmentDefinitio
     _reject_unknown(
         data,
         {
-            "schema", "name", "description", "native_references", "changes", "binding",
-            "prompt", "integrations",
+        "schema", "name", "description", "native_references", "changes", "binding",
+            "prompt", "prompt_profile", "integrations",
         },
         "treatment",
         path,
@@ -75,6 +76,13 @@ def _treatment_from_data(data: dict[str, Any], path: Path) -> TreatmentDefinitio
     )
     prompt_value = data.get("prompt")
     prompt = (path.parent / str(prompt_value)).resolve() if prompt_value else None
+    prompt_profile_value = data.get("prompt_profile")
+    prompt_profile = (
+        (path.parent / str(prompt_profile_value)).resolve()
+        if prompt_profile_value else None
+    )
+    if prompt_profile is not None:
+        load_prompt_profile(prompt_profile)
     integrations = tuple(_integration(item, path) for item in data.get("integrations", []))
     binding = TreatmentBinding.from_mapping(data.get("binding", {}))
     return TreatmentDefinition(
@@ -84,6 +92,7 @@ def _treatment_from_data(data: dict[str, Any], path: Path) -> TreatmentDefinitio
         changes=dict(data.get("changes", {})),
         binding=binding,
         prompt=prompt,
+        prompt_profile=prompt_profile,
         integrations=integrations,
     )
 
@@ -118,15 +127,31 @@ def load_eval(path: Path) -> EvalDefinition:
     execution = data.get("execution", {})
     if not isinstance(execution, dict):
         raise ValueError(f"eval execution must be a mapping: {path}")
+    execution = dict(execution)
+    profile_value = execution.get("prompt_profile")
+    profile_prompts: tuple[Path, ...] = ()
+    profile_path: Path | None = None
+    if profile_value is not None:
+        if not isinstance(profile_value, str) or not profile_value.strip():
+            raise ValueError(f"eval execution.prompt_profile must be a path: {path}")
+        profile_path = (path.parent / profile_value).resolve()
+        if not profile_path.is_file():
+            raise FileNotFoundError(f"eval prompt profile does not exist: {profile_path}")
+        profile_prompts = load_prompt_profile(profile_path).sources
+        execution["prompt_profile"] = profile_path
     for field in ("prompts", "skills"):
         values = execution.get(field, [])
         if not isinstance(values, list) or any(not isinstance(item, str) for item in values):
             raise ValueError(f"eval execution.{field} must be a list of paths: {path}")
-        missing = [item for item in values if not (path.parent / item).resolve().is_file()]
+        resolved = tuple((path.parent / item).resolve() for item in values)
+        missing = [item for item, candidate in zip(values, resolved) if not candidate.is_file()]
         if missing:
             raise FileNotFoundError(
                 f"eval execution.{field} references missing files in {path}: {', '.join(missing)}"
             )
+        execution[field] = (
+            (*profile_prompts, *resolved) if field == "prompts" else resolved
+        )
     for field in ("runtime", "runner"):
         value = data.get(field)
         if value and not (path.parent / str(value)).resolve().is_file():
@@ -173,7 +198,8 @@ def load_benchmark(path: Path) -> BenchmarkDefinition:
         {
             "schema", "name", "version", "status", "objective", "runner", "acquisition",
             "source_lock", "source_locks", "source_manifest", "source_manifests",
-            "generated_output", "smoke", "components", "scorer", "aggregation",
+            "generated_output", "smoke", "components", "panels", "suites",
+            "scorer", "aggregation",
         },
         "benchmark",
         path,

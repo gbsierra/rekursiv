@@ -77,6 +77,7 @@ class TreatmentDefinition:
     changes: Mapping[str, Any] = field(default_factory=dict)
     binding: TreatmentBinding = field(default_factory=TreatmentBinding)
     prompt: Path | None = None
+    prompt_profile: Path | None = None
     integrations: tuple[IntegrationSpec, ...] = ()
 
     def __post_init__(self) -> None:
@@ -86,6 +87,8 @@ class TreatmentDefinition:
             raise ValueError("treatment binding must be a TreatmentBinding")
         if self.prompt is not None and not self.prompt.is_file():
             raise FileNotFoundError(f"treatment prompt does not exist: {self.prompt}")
+        if self.prompt_profile is not None and not self.prompt_profile.is_file():
+            raise FileNotFoundError(f"treatment prompt profile does not exist: {self.prompt_profile}")
 
 
 @dataclass(frozen=True, slots=True)

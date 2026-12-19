@@ -1,3 +1,7 @@
+import pytest
+import hashlib
+from pathlib import Path
+
 from campaigns.core.definitions import (
     BenchmarkComponent,
     BenchmarkDefinition,
@@ -62,6 +66,71 @@ binding:
     treatment = load_treatment(path)
     assert treatment.binding.native["arm"] == "bounded"
     assert treatment.binding.runtime_target == "bounded"
+
+
+def test_eval_prompt_profile_expands_before_eval_prompts(tmp_path) -> None:
+    from campaigns.core import load_eval
+
+    (tmp_path / "shared.md").write_text("shared\n", encoding="utf-8")
+    (tmp_path / "specific.md").write_text("specific\n", encoding="utf-8")
+    (tmp_path / "profile.yaml").write_text(
+        "schema: rekursiv.prompt_profile.v1\n"
+        "name: test.v1\n"
+        "blocks:\n"
+        "  - id: shared.v1\n"
+        "    kind: policy\n"
+        "    separator_before: \"\\n\"\n"
+        "    path: shared.md\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "eval.yaml").write_text(
+        "schema: rekursiv.eval.v1\n"
+        "name: profile-test\n"
+        "objective: test\n"
+        "benchmark: fixture\n"
+        "execution:\n"
+        "  prompt_profile: profile.yaml\n"
+        "  prompts: [specific.md]\n"
+        "treatments: []\n",
+        encoding="utf-8",
+    )
+
+    evaluation = load_eval(tmp_path / "eval.yaml")
+
+    assert tuple(path.name for path in evaluation.execution["prompts"]) == (
+        "shared.md",
+        "specific.md",
+    )
+    assert evaluation.execution["prompt_profile"].name == "profile.yaml"
+
+    from campaigns.core.runtime.pipeline import EvalPackage, _context_for
+
+    context = _context_for(
+        None,
+        EvalPackage(tmp_path, evaluation),
+        TreatmentDefinition("treatment", "test"),
+        None,
+    )
+    legacy_prompt = "\nshared\n\n\nspecific\n"
+    assert context.prompt == legacy_prompt
+    assert context.prompt_sha256 == hashlib.sha256(
+        legacy_prompt.encode("utf-8")
+    ).hexdigest()
+    assert context.execution is not None
+    assert context.execution.provenance["prompt_profile_block_owners"] == [None]
+
+    (tmp_path / "profile.yaml").write_text(
+        "schema: rekursiv.prompt_profile.v1\n"
+        "name: invalid.v1\n"
+        "blocks:\n"
+        "  - id: shared.v1\n"
+        "    kind: policy\n"
+        "    owner: []\n"
+        "    path: shared.md\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="owner"):
+        load_eval(tmp_path / "eval.yaml")
 
 
 def test_benchmark_loader_preserves_contract_metadata_and_rejects_unknown_fields(tmp_path) -> None:

@@ -32,6 +32,7 @@ from campaigns.core.runtime.results import (
     ResultCollector,
     normalize_execution_result,
 )
+from campaigns.core.prompt_profile_loader import load_prompt_profile
 
 
 @dataclass(frozen=True, slots=True)
@@ -595,6 +596,15 @@ def _context_for(
         session_environment.update(treatment_environment(treatment))
     environment = dict(session_environment)
     prompt_sources: list[Path] = []
+    prompt_profile = evaluation.definition.execution.get("prompt_profile")
+    resolved_eval_profile = (
+        load_prompt_profile(Path(prompt_profile))
+        if prompt_profile else None
+    )
+    resolved_treatment_profile = (
+        load_prompt_profile(treatment.prompt_profile)
+        if treatment.prompt_profile else None
+    )
     if campaign is None:
         prompt = ""
         skills: tuple[Path, ...] = ()
@@ -606,6 +616,48 @@ def _context_for(
         prompt_sources.append(campaign.manifest.prompt)
         prompt = campaign.manifest.prompt.read_text(encoding="utf-8")
         skills = campaign.manifest.skills
+        substrate_owner = campaign.manifest.substrate_owner
+        substrate_factory = campaign.manifest.substrate_factory
+        for artifact in campaign.manifest.authoritative_artifacts:
+            prompt_sources.append(artifact)
+            prompt += (
+                "\n\nAuthoritative campaign artifact (campaign-owned):\n"
+                "Follow the artifact's domain-specific instructions and preserve "
+                "the required evidence.\n\n"
+                + artifact.read_text(encoding="utf-8")
+            )
+    eval_prompts = tuple(
+        Path(source) for source in evaluation.definition.execution.get("prompts", ())
+    )
+    # ``load_eval`` keeps profile sources in ``execution.prompts`` for
+    # compatibility with callers that inspect the expanded manifest.  The
+    # runtime nevertheless composes them through the profile here so each
+    # block's declared separator is authoritative.  Manually constructed
+    # EvalDefinitions may omit the expanded prefix, so only remove it when it
+    # is actually present.
+    if resolved_eval_profile is not None:
+        profile_sources = resolved_eval_profile.sources
+        if eval_prompts[: len(profile_sources)] == profile_sources:
+            eval_prompts = eval_prompts[len(profile_sources) :]
+        for source_path, separator in zip(
+            resolved_eval_profile.sources, resolved_eval_profile.separators
+        ):
+            prompt_sources.append(source_path)
+            prompt += separator + source_path.read_text(encoding="utf-8")
+    for source_path in eval_prompts:
+        prompt_sources.append(source_path)
+        prompt += "\n\n" + source_path.read_text(encoding="utf-8")
+    treatment_profile_path = treatment.prompt_profile
+    if treatment_profile_path is not None:
+        profile = load_prompt_profile(treatment_profile_path)
+        for source, separator in zip(profile.sources, profile.separators):
+            prompt_sources.append(source)
+            prompt += separator + source.read_text(encoding="utf-8")
+    eval_skills = tuple(
+        Path(source)
+        for source in evaluation.definition.execution.get("skills", ())
+    )
+    skills = tuple(dict.fromkeys((*skills, *eval_skills)))
     if treatment.prompt is not None:
         prompt_sources.append(treatment.prompt)
         prompt += "\n\n" + treatment.prompt.read_text(encoding="utf-8")
@@ -694,6 +746,44 @@ def _context_for(
                 if path.is_file()
             },
             "prompt_sha256": prompt_sha256,
+            "prompt_profile": str(prompt_profile) if prompt_profile else None,
+            "prompt_profile_sha256": (
+                sha256(Path(prompt_profile))
+                if prompt_profile and Path(prompt_profile).is_file()
+                else None
+            ),
+            "prompt_profile_blocks": (
+                list(resolved_eval_profile.block_ids)
+                if resolved_eval_profile else []
+            ),
+            "prompt_profile_block_kinds": (
+                list(resolved_eval_profile.block_kinds)
+                if resolved_eval_profile else []
+            ),
+            "prompt_profile_block_owners": (
+                list(resolved_eval_profile.block_owners)
+                if resolved_eval_profile else []
+            ),
+            "treatment_prompt_profile": (
+                str(treatment.prompt_profile) if treatment.prompt_profile else None
+            ),
+            "treatment_prompt_profile_sha256": (
+                sha256(treatment.prompt_profile)
+                if treatment.prompt_profile and treatment.prompt_profile.is_file()
+                else None
+            ),
+            "treatment_prompt_profile_blocks": (
+                list(resolved_treatment_profile.block_ids)
+                if resolved_treatment_profile else []
+            ),
+            "treatment_prompt_profile_block_kinds": (
+                list(resolved_treatment_profile.block_kinds)
+                if resolved_treatment_profile else []
+            ),
+            "treatment_prompt_profile_block_owners": (
+                list(resolved_treatment_profile.block_owners)
+                if resolved_treatment_profile else []
+            ),
             "target_identity": target_identity,
             "runtime_values": dict(selected_runtime.values),
             "native_runtime_config": {
