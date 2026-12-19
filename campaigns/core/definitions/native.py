@@ -90,15 +90,9 @@ class FactoryReference(NativeReference):
             )
 
 
-@dataclass(frozen=True, slots=True)
-class ScorerReference(NativeReference):
-    """A native scorer reference used by a benchmark or eval."""
-
-
 __all__ = [
     "FactoryReference",
     "NativeReference",
     "NativeRuntimeTarget",
     "RepositoryReference",
-    "ScorerReference",
 ]

@@ -32,6 +32,7 @@ from campaigns.core.adapters.priml import (
 from campaigns.core.runtime.pipeline import (
     CampaignExecution,
     CampaignContext,
+    ResolvedExecution,
     CampaignPackage,
     EvalPackage,
     NativeExecutor,
@@ -41,15 +42,27 @@ from campaigns.core.runtime.pipeline import (
 )
 from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor, native_sequence
 from campaigns.core.runtime.native_runtime import validate_native_runtime, validate_native_runtimes
+from campaigns.core.runtime.budget import ExecutionBudget
+from campaigns.core.runtime.lifecycle import run_target_phases
+from campaigns.core.runtime.results import (
+    ExecutionResult,
+    ResultCollector,
+    normalize_execution_result,
+)
+from campaigns.core.runtime.capabilities import (
+    TargetArtifactCollection,
+    TargetEndpoint,
+    TargetExecutionContext,
+    TargetIdentity,
+    TargetInspection,
+    TargetPreflight,
+    TargetPreparation,
+    TargetRestoration,
+)
 from campaigns.core.definitions.native import NativeRuntimeTarget
 from campaigns.core.evaluation.reports import EvalReport, build_report, write_report
 from campaigns.core.adapters.runtime_manifest import load_runtime_binding
-from campaigns.core.definitions.loaders import (
-    load_benchmark,
-    load_eval,
-    load_input_refs,
-    load_treatment,
-)
+from campaigns.core.definitions.campaign_loaders import load_eval, load_input_refs, load_treatment
 from campaigns.core.definitions.inputs import InputRef
 
 __all__ = [
@@ -74,6 +87,7 @@ __all__ = [
     "run",
     "CampaignExecution",
     "CampaignContext",
+    "ResolvedExecution",
     "CampaignPackage",
     "EvalPackage",
     "NativeExecutor",
@@ -86,6 +100,19 @@ __all__ = [
     "NativeRuntimeTarget",
     "validate_native_runtime",
     "validate_native_runtimes",
+    "ExecutionBudget",
+    "ExecutionResult",
+    "ResultCollector",
+    "normalize_execution_result",
+    "run_target_phases",
+    "TargetEndpoint",
+    "TargetArtifactCollection",
+    "TargetExecutionContext",
+    "TargetIdentity",
+    "TargetInspection",
+    "TargetPreflight",
+    "TargetPreparation",
+    "TargetRestoration",
     "load_runtime_binding",
     "sha256",
     "write_manifest",
@@ -99,7 +126,6 @@ __all__ = [
     "build_report",
     "write_report",
     "validate_integrations",
-    "load_benchmark",
     "load_eval",
     "load_input_refs",
     "load_treatment",

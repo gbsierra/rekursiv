@@ -7,7 +7,9 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from campaigns.core.definitions.loaders import load_benchmark, load_eval
+from benchmarks.core import load_benchmark
+from benchmarks.core.validation import validate_case_lineage
+from campaigns.core.definitions.campaign_loaders import load_eval
 from campaigns.core.definitions.manifest import load_campaign_manifest
 
 
@@ -27,7 +29,9 @@ def validate_repository(root: Path) -> tuple[PackageValidation, ...]:
     results: list[PackageValidation] = []
     for path in sorted((root / "campaigns" / "instances").glob("*/campaign.yaml")):
         results.append(_validate_campaign(path))
-    for path in sorted((root / "benchmarks").glob("*/*/benchmark.yaml")):
+    for path in sorted((root / "benchmarks").rglob("benchmark.yaml")):
+        if "_archive" in path.parts:
+            continue
         results.append(_validate_benchmark(path))
     for path in sorted((root / "evals").glob("*/eval.yaml")):
         results.append(_validate_eval(path))
@@ -45,7 +49,10 @@ def _validate_campaign(path: Path) -> PackageValidation:
 def _validate_benchmark(path: Path) -> PackageValidation:
     try:
         benchmark = load_benchmark(path)
-        return PackageValidation("benchmark", benchmark.name, str(path), "active", True)
+        validate_case_lineage(path, benchmark)
+        return PackageValidation(
+            "benchmark", benchmark.name, str(path), benchmark.status or "active", True
+        )
     except Exception as error:
         return PackageValidation("benchmark", path.parent.name, str(path), "invalid", False, str(error))
 

@@ -18,7 +18,7 @@ from campaigns.core.definitions.eval import EvalDefinition, TreatmentDefinition
 from campaigns.core.definitions.integrations import IntegrationSpec
 from campaigns.core.definitions.native import NativeRuntimeTarget
 from campaigns.core.definitions.manifest import CampaignManifest, load_campaign_manifest
-from campaigns.core.definitions.loaders import load_eval, load_input_refs
+from campaigns.core.definitions.campaign_loaders import load_eval, load_input_refs
 from campaigns.core.evaluation.reports import EvalReport, build_report, write_report
 from campaigns.core.evidence.receipts import RunReceipt, load_receipts, merge_receipts
 from campaigns.core.evidence.inputs import InputResolver, resolve_input

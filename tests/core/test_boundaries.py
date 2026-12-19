@@ -4,8 +4,8 @@ from campaigns.core.definitions import (
     FactoryReference,
     NativeReference,
     RepositoryReference,
-    ScorerReference,
 )
+from benchmarks.core.definitions import ScorerReference
 from campaigns.core.evidence import RunReceipt
 from campaigns.core.evidence.artifacts import describe
 from campaigns.core.evidence.manifests import copy_if_exists

@@ -12,6 +12,23 @@ from campaigns.core.evidence.receipts import load_receipts
 from campaigns.core.runtime.results import ExecutionResult
 
 
+class _Executor:
+    def __init__(self) -> None:
+        self.treatments: list[TreatmentDefinition] = []
+        self.contexts = []
+
+    def execute(self, *, campaign, evaluation, treatment, runtime, context):
+        self.treatments.append(treatment)
+        self.contexts.append(context)
+        return RunReceipt(
+            campaign_id=campaign.manifest.name,
+            run_id="run-1",
+            status="complete",
+            treatment=treatment.name,
+            metrics={"score": 1},
+        )
+
+
 def test_pipeline_verifies_campaign_inputs_and_preserves_native_ownership(tmp_path: Path) -> None:
     campaign_dir = tmp_path / "campaign"
     campaign_dir.mkdir()
