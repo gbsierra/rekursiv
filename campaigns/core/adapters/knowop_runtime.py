@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import math
 from typing import Any, Mapping
 
 
@@ -15,7 +16,7 @@ class KnowOpRuntimeSettings:
     """
 
     session_environment_mode: str = "prompt"
-    session_environment: Mapping[str, str] = ()
+    session_environment: Mapping[str, str] = field(default_factory=dict)
     shutdown_grace_seconds: float = 0.0
     connection_check: bool = False
     manage_host: bool = False
@@ -64,7 +65,7 @@ def load_knowop_runtime(raw: Any, *, values: dict[str, str]) -> KnowOpRuntimeSet
                     raise ValueError(f"runtime KnowOp Trackinizer {field} must be a non-empty string")
                 values.setdefault(f"knowop_trackinizer_{field}", value)
     grace = raw.get("shutdown_grace_seconds", 0.0)
-    if not isinstance(grace, (int, float)) or grace < 0:
+    if isinstance(grace, bool) or not isinstance(grace, (int, float)) or not math.isfinite(grace) or grace < 0:
         raise ValueError("runtime KnowOp shutdown_grace_seconds must be a non-negative number")
     connection_check = raw.get("connection_check", False)
     if not isinstance(connection_check, bool):

@@ -11,7 +11,7 @@ from campaigns.core.definitions.eval import EvalDefinition, TreatmentBinding, Tr
 from campaigns.core.definitions.inputs import InputRef
 from campaigns.core.definitions.native import NativeReference
 from campaigns.core.definitions.integrations import IntegrationSpec
-from campaigns.core.prompt_profile_loader import load_prompt_profile
+from campaigns.core.definitions.prompt_profiles import load_prompt_profile
 
 
 def _read(path: Path) -> tuple[Path, dict[str, Any]]:

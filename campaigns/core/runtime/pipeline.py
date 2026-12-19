@@ -32,7 +32,7 @@ from campaigns.core.runtime.results import (
     ResultCollector,
     normalize_execution_result,
 )
-from campaigns.core.prompt_profile_loader import load_prompt_profile
+from campaigns.core.definitions.prompt_profiles import load_prompt_profile
 
 
 @dataclass(frozen=True, slots=True)
@@ -858,6 +858,25 @@ def _validate_runtime_targets(
         identities[value] = name
 
 
+def require_target(
+    context: "CampaignContext | None",
+    treatment: TreatmentDefinition,
+) -> object:
+    """Return the resolved runtime target for a treatment or raise ValueError."""
+    if context is None or context.execution is None:
+        raise ValueError(
+            f"treatment {treatment.name!r} requires resolved execution context"
+        )
+    target = (
+        context.execution.native_target
+        if context.execution.native_target is not None
+        else context.execution.runtime_target
+    )
+    if target is None:
+        raise ValueError(f"treatment {treatment.name!r} has no runtime target")
+    return target
+
+
 __all__ = [
     "CampaignExecution",
     "CampaignContext",
@@ -867,5 +886,6 @@ __all__ = [
     "NativeExecutor",
     "RuntimeBinding",
     "bind_runtime",
+    "require_target",
     "run_campaign",
 ]

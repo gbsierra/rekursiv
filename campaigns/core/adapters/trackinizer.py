@@ -413,7 +413,7 @@ def inspect_trackinizer_target(
             "--limit",
             str(max(target.readiness_min_rows, 1)),
         ]
-        probe_environment = dict(environment or os.environ)
+        probe_environment = dict(environment) if environment is not None else dict(os.environ)
         for name in target.trax_environment_unset:
             probe_environment.pop(name, None)
         probe_environment.update(target.execution_environment())

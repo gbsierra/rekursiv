@@ -97,13 +97,13 @@ class LocalTrackinizerDeployment:
             "--auth" if self.target.auth_mode == "authenticated" else "--no-auth",
             "--log-level", "INFO",
         ]
-        handle = log.open("w", encoding="utf-8")
-        self._server_process = subprocess.Popen(
-            command,
-            stdout=handle,
-            stderr=subprocess.STDOUT,
-            env=environment,
-        )
+        with log.open("w", encoding="utf-8") as handle:
+            self._server_process = subprocess.Popen(
+                command,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                env=environment,
+            )
         for _ in range(60):
             try:
                 self._probe(self.target.url, timeout=self.probe_timeout)
@@ -112,6 +112,7 @@ class LocalTrackinizerDeployment:
                 if self._server_process.poll() is not None:
                     raise RuntimeError(f"Trackinizer server exited; see {log}")
                 time.sleep(0.5)
+        self.stop()
         raise RuntimeError(f"Trackinizer server did not become ready at {self.target.url}")
 
     def configure_profile(self) -> None:
@@ -144,7 +145,11 @@ class LocalTrackinizerDeployment:
         if self._server_process is None:
             return False
         self._server_process.terminate()
-        self._server_process.wait(timeout=10)
+        try:
+            self._server_process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self._server_process.kill()
+            self._server_process.wait()
         self._server_process = None
         return True
 

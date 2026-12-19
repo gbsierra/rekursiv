@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from pathlib import Path
 from typing import Iterable
 
@@ -53,7 +54,7 @@ def build_report(
         if receipt.status != "complete" or receipt.treatment is None:
             continue
         value = receipt.metrics.get(definition.primary_metric)
-        if isinstance(value, (int, float)):
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
             grouped.setdefault(receipt.treatment, []).append(float(value))
     complete = seen == expected if expected else True
     if require_all_treatments and expected and not complete:

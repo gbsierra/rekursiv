@@ -3,11 +3,30 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 
 from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor
 from campaigns.core.runtime.pipeline import CampaignPackage, EvalPackage, RuntimeBinding, run_campaign
 from campaigns.core.adapters.runtime_manifest import load_runtime_binding
+
+
+def resolve_runtime_path(evaluation: EvalPackage, explicit: Path | None) -> Path | None:
+    """Resolve an explicit --runtime path or the eval's declared runtime manifest."""
+    if explicit is not None:
+        return explicit
+    return evaluation.root / evaluation.definition.runtime if evaluation.definition.runtime else None
+
+
+def select_treatments(evaluation: EvalPackage, name: str | None) -> tuple:
+    """Return all declared treatments or the single named treatment."""
+    treatments = evaluation.definition.treatments
+    if not name:
+        return treatments
+    selected = tuple(item for item in treatments if item.name == name)
+    if not selected:
+        raise ValueError(f"unknown treatment: {name}")
+    return selected
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -65,31 +84,23 @@ def main(argv: list[str] | None = None) -> int:
     runtime = load_runtime_binding(args.runtime, values=values) if args.runtime else RuntimeBinding(values)
     campaign = CampaignPackage.load(args.campaign)
     evaluation = EvalPackage.load(args.evaluation)
-    treatments = evaluation.definition.treatments
-    if args.treatment:
-        treatments = tuple(item for item in treatments if item.name == args.treatment)
-        if not treatments:
-            parser.error(f"unknown treatment: {args.treatment}")
+    try:
+        treatments = select_treatments(evaluation, args.treatment)
+    except ValueError as error:
+        parser.error(str(error))
+    native = dict(runtime.native)
+    if args.override:
+        native["priml"] = {**dict(native.get("priml", {})), "overrides": tuple(args.override)}
+    if args.sagent_arg:
+        native["sagent"] = {**dict(native.get("sagent", {})), "args": tuple(args.sagent_arg)}
     result = run_campaign(
         campaign=campaign,
         evaluation=evaluation,
         executor=KnowOpExecutor() if args.executor == "knowop" else PriMLExecutor(),
-        runtime=RuntimeBinding(
-            values=runtime.values,
+        runtime=replace(
+            runtime,
             session_environment={**runtime.session_environment, **session_environment},
-            launcher_environment=runtime.launcher_environment,
-            launcher_environment_inherit=runtime.launcher_environment_inherit,
-            launcher_environment_required=runtime.launcher_environment_required,
-            knowop_session_environment=runtime.knowop_session_environment,
-            knowop_shutdown_grace_seconds=runtime.knowop_shutdown_grace_seconds,
-            knowop_manage_host=runtime.knowop_manage_host,
-            native={
-                "priml": {"overrides": tuple(args.override)},
-                "sagent": {"args": tuple(args.sagent_arg)},
-            },
-            targets=runtime.targets,
-            default_target=runtime.default_target,
-            native_runtimes=runtime.native_runtimes,
+            native=native,
             require_native_runtimes=(
                 args.executor == "knowop" or runtime.require_native_runtimes
             ),

@@ -101,6 +101,12 @@ def _run_logged(command: list[str], *, env: Mapping[str, str], log, timeout_seco
                 log.flush()
             return_code = process.poll()
             if return_code is not None:
+                while True:
+                    chunk = os.read(process.stdout.fileno(), 4096)
+                    if not chunk:
+                        break
+                    log.write(chunk.decode("utf-8", errors="replace"))
+                    log.flush()
                 if return_code:
                     raise subprocess.CalledProcessError(return_code, command)
                 return

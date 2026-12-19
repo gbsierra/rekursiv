@@ -1,0 +1,16 @@
+# Copy this file to runtime.local.yaml (gitignored) and fill in the paths for
+# your machine. Runtime manifests reference these keys as ${KEY}.
+# REKURSIV_ROOT is populated automatically from this repository's root.
+# Uncomment REKURSIV_ROOT only if you need to override it.
+# REKURSIV_ROOT: /path/to/rekursiv
+SCRATCH_DIR: /path/to/.scratch
+KNOWOP_REPO: /path/to/knowop
+KNOWOP_PYTHON: /path/to/knowop/.venv/bin/python
+KNOWOP_HOST: your-knowop-host
+SAGENT_REPO: /path/to/sagent
+PRIML_REPO: /path/to/priml
+PRIML_PYTHON: /path/to/priml/.venv/bin/python
+TRACKINIZER_KNOWOP_REPO: /path/to/trackinizer
+TRACKINIZER_BASELINE_REPO: /path/to/trackinizer-baseline
+TRACKINIZER_BOUNDED_REPO: /path/to/trackinizer-bounded
+GRAPH_CONTAMINATION_CONTEXT: /path/to/.scratch/graph-contamination/campaign-context.md

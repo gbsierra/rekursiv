@@ -7,6 +7,7 @@ own adapters; the core receives their typed values and combines them.
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any, Mapping
 
 import yaml
@@ -16,12 +17,26 @@ from campaigns.core.adapters.trackinizer_runtime import load_trackinizer_targets
 from campaigns.core.definitions.native import NativeRuntimeTarget
 from campaigns.core.runtime.pipeline import RuntimeBinding
 
+_TEMPLATE_VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
-def load_runtime_binding(path: Path, *, values: Mapping[str, str] | None = None) -> RuntimeBinding:
+
+def load_runtime_binding(
+    path: Path,
+    *,
+    values: Mapping[str, str] | None = None,
+    local_config: Path | None = None,
+) -> RuntimeBinding:
     path = path.expanduser().resolve()
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if data.get("schema") != "rekursiv.runtime.v1":
         raise ValueError(f"unsupported runtime schema: {path}")
+    template_values = _resolve_template_values(
+        path=path,
+        local_config=local_config,
+        overrides=values,
+    )
+    data = _expand_templates(data, template_values, path=path)
     targets, target_capabilities = load_trackinizer_targets(data.get("trackinizer_targets", {}), path=path)
     merged_values = dict(values or {})
     raw_values = data.get("values", {}) or {}
@@ -51,6 +66,58 @@ def load_runtime_binding(path: Path, *, values: Mapping[str, str] | None = None)
         native_runtimes=_native_runtimes(data.get("native_runtimes", {}), path),
         require_native_runtimes=bool(data.get("require_native_runtimes", False)),
     )
+
+
+def _resolve_template_values(
+    *,
+    path: Path,
+    local_config: Path | None,
+    overrides: Mapping[str, str] | None,
+) -> dict[str, str]:
+    resolved: dict[str, str] = {"REKURSIV_ROOT": str(_REPO_ROOT)}
+    candidates = (
+        (local_config.expanduser().resolve(),)
+        if local_config is not None
+        else (_REPO_ROOT / "runtime.local.yaml", path.parent / "runtime.local.yaml")
+    )
+    for candidate in dict.fromkeys(candidates):
+        if not candidate.is_file():
+            if local_config is not None:
+                raise FileNotFoundError(f"local runtime config not found: {candidate}")
+            continue
+        raw = yaml.safe_load(candidate.read_text(encoding="utf-8")) or {}
+        if not isinstance(raw, dict):
+            raise ValueError(f"local runtime config must be a mapping: {candidate}")
+        for key, value in raw.items():
+            if not isinstance(key, str) or not isinstance(value, (str, int, float, bool)):
+                raise ValueError(f"local runtime config must map strings to scalars: {candidate}")
+            resolved[key] = str(value)
+    if overrides:
+        for key, value in overrides.items():
+            resolved[str(key)] = str(value)
+    return resolved
+
+
+def _expand_templates(node: Any, template_values: Mapping[str, str], *, path: Path) -> Any:
+    if isinstance(node, str):
+        def _replace(match: re.Match[str]) -> str:
+            name = match.group(1)
+            if name not in template_values:
+                raise ValueError(
+                    f"unresolved runtime placeholder ${{{name}}} in {path}; "
+                    f"set {name} in runtime.local.yaml (see runtime.example.yaml)"
+                )
+            return template_values[name]
+
+        return _TEMPLATE_VAR.sub(_replace, node)
+    if isinstance(node, list):
+        return [_expand_templates(item, template_values, path=path) for item in node]
+    if isinstance(node, dict):
+        return {
+            key: _expand_templates(value, template_values, path=path)
+            for key, value in node.items()
+        }
+    return node
 
 
 def _native_runtimes(raw: Any, path: Path) -> dict[str, NativeRuntimeTarget]:

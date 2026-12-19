@@ -126,15 +126,6 @@ class PriMLExecutor(NativeExecutor):
                 )
             )
         except Exception as error:
-            artifacts = {"log": str(output_dir / "knowop.log")}
-            native_ids = {}
-            if isinstance(error, TimeoutError):
-                session_id = getattr(error, "session_id", None)
-                session_log = getattr(error, "session_log", None)
-                if session_id:
-                    native_ids["knowop_session"] = session_id
-                if session_log:
-                    artifacts["session_log"] = str(session_log)
             return RunReceipt(
                 campaign_id=campaign.manifest.name,
                 run_id=run_id,
@@ -142,8 +133,7 @@ class PriMLExecutor(NativeExecutor):
                 treatment=treatment.name,
                 eval_id=evaluation.definition.name,
                 failure_reason=f"{type(error).__name__}: {error}",
-                native_ids=native_ids,
-                artifacts=artifacts,
+                artifacts={"log": str(output_dir / "priml.log")},
             )
 
         artifact_paths = {
@@ -207,7 +197,7 @@ class KnowOpExecutor(NativeExecutor):
                     {str(name): str(value) for name, value in target_environment().items()}
                 )
             host_connection = None
-            if runtime.values.get("knowop_manage_host") == "true":
+            if runtime.knowop_manage_host:
                 if not values.get("knowop_host") or not values.get("knowop_profile"):
                     raise ValueError("managed KnowOp host requires knowop_host and knowop_profile")
                 secret_environment = getattr(target, "secret_execution_environment", None)
@@ -271,8 +261,12 @@ class KnowOpExecutor(NativeExecutor):
                 # The generic runtime cannot inspect arbitrary child jobs, but
                 # it can prevent the recurring mistake of spending the entire
                 # parent session on a child and losing its terminal receipt.
-                drain_seconds = max(120, min(300, native_time_limit * 0.2))
-                child_deadline = max(60, native_time_limit - drain_seconds)
+                drain_seconds = (
+                    native_time_limit * 0.2
+                    if native_time_limit < 120
+                    else max(120, min(300, native_time_limit * 0.2))
+                )
+                child_deadline = native_time_limit - drain_seconds
                 deadline_lines = (
                     f"- Parent session limit: {int(native_time_limit)} seconds\n"
                     f"- Reserve at least {int(drain_seconds)} seconds for result drain\n"
@@ -337,7 +331,7 @@ class KnowOpExecutor(NativeExecutor):
                     session_name=(
                         f"{campaign.manifest.name}-{treatment.name}-{run_id[:8]}"
                     ),
-                    wait=not bool(values.get("submit_only")),
+                    wait=str(values.get("submit_only", "")).strip().lower() not in {"1", "true", "yes"},
                     time_limit=_time_limit(native_time_limit),
                     timeout_seconds=wait_timeout,
                     log_path=output_dir / "knowop.log",

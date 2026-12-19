@@ -1,15 +1,23 @@
 # Test layout
 
-Tests are grouped by ownership and dependency rather than by migration phase.
+Tests are grouped by ownership and dependency:
 
 ```text
-tests/core/            reusable campaign-core behavior
+tests/core/            reusable campaign-core behavior and contracts
+tests/benchmarks/      benchmark-core and benchmark-package contracts
+tests/evals/           active eval adapter, collector, and boundary tests
 tests/integration/     loading real package manifests together
-tests/evals/           campaign/eval composition contracts
-tests/_archive/        historical checks for legacy APIs
 ```
 
-Core tests must not import a concrete campaign or an archived package.
-Integration and eval tests may depend on active instances, evals, and
-benchmarks. Compatibility tests preserve old imports only while migration is
-in progress; they are not part of the long-term domain contract.
+Core tests must not import a concrete campaign, eval, or archived package.
+Benchmark, eval, and integration tests may depend on active packages.
+
+## Running tests
+
+```bash
+pytest
+pytest tests/core
+pytest tests/benchmarks
+pytest tests/evals
+pytest tests/integration
+```
