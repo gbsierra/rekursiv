@@ -12,7 +12,8 @@ from campaigns.core.runtime.pipeline import (
     run_campaign,
 )
 from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor, native_sequence
-from campaigns.core.adapters.trackinizer_runtime import load_runtime_binding
+from campaigns.core.adapters.runtime_manifest import load_runtime_binding
+from campaigns.core.adapters.trackinizer import TrackinizerLifecycleAdapter
 from campaigns.core.runtime.preflight import DeploymentPreflightError, validate_knowop_topology
 
 __all__ = [

@@ -25,9 +25,19 @@ def validate_knowop_topology(*, runtime: Any, target: Any | None) -> None:
     checkout, or when Sagent would be unable to reach the selected Trackinizer.
     """
     values = runtime.values
+    placement = values.get("knowop_placement", "host" if values.get("knowop_host") else "current")
+    if placement not in {"current", "host"}:
+        raise DeploymentPreflightError(
+            "KnowOp placement must be 'current' or 'host'"
+        )
+    if placement == "current":
+        return
+
     host = values.get("knowop_host")
     if not host:
-        return
+        raise DeploymentPreflightError(
+            "KnowOp host placement requires an explicit host name"
+        )
 
     if not values.get("knowop_remote_cwd"):
         raise DeploymentPreflightError(
@@ -35,7 +45,8 @@ def validate_knowop_topology(*, runtime: Any, target: Any | None) -> None:
             "stage the campaign on the host and set knowop_remote_cwd"
         )
 
-    url = getattr(target, "url", None)
+    endpoint_url = getattr(target, "endpoint_url", None)
+    url = endpoint_url() if callable(endpoint_url) else None
     if url:
         parsed = urlsplit(url)
         if (

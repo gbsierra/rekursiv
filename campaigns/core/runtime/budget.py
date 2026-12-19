@@ -8,8 +8,12 @@ logic.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Mapping
+
+
+_DURATION_SUFFIX = re.compile(r"^(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>[smh])$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +80,17 @@ def _number(value: object | None, name: str) -> float | None:
             else:
                 raise ValueError
         except ValueError as error:
-            raise ValueError(f"{name} must be seconds or H:M:S") from error
+            raise ValueError(f"{name} must be seconds, H:M:S, or a unit duration") from error
+    elif isinstance(value, str):
+        match = _DURATION_SUFFIX.fullmatch(value.strip().lower())
+        if match:
+            amount = float(match.group("amount"))
+            result = amount * {"s": 1, "m": 60, "h": 3600}[match.group("unit")]
+        else:
+            try:
+                result = float(value)
+            except ValueError as error:
+                raise ValueError(f"{name} must be seconds, H:M:S, or a unit duration") from error
     else:
         try:
             result = float(value)

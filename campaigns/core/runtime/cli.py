@@ -7,7 +7,7 @@ from pathlib import Path
 
 from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor
 from campaigns.core.runtime.pipeline import CampaignPackage, EvalPackage, RuntimeBinding, run_campaign
-from campaigns.core.adapters.trackinizer_runtime import load_runtime_binding
+from campaigns.core.adapters.runtime_manifest import load_runtime_binding
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -20,6 +20,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--executor", choices=("priml", "knowop"), default="priml")
     parser.add_argument("--runtime", type=Path)
     parser.add_argument("--treatment")
+    parser.add_argument(
+        "--submit-only",
+        action="store_true",
+        help="submit native sessions without waiting for terminal results",
+    )
     parser.add_argument("--knowop", type=Path, default=Path("knowop"))
     parser.add_argument("--knowop-profile")
     parser.add_argument("--knowop-host")
@@ -55,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
             values["knowop_remote_cwd"] = args.knowop_remote_cwd
         if args.time_limit:
             values["time_limit"] = args.time_limit
+        if args.submit_only:
+            values["submit_only"] = "true"
     runtime = load_runtime_binding(args.runtime, values=values) if args.runtime else RuntimeBinding(values)
     campaign = CampaignPackage.load(args.campaign)
     evaluation = EvalPackage.load(args.evaluation)
@@ -74,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
             launcher_environment_inherit=runtime.launcher_environment_inherit,
             launcher_environment_required=runtime.launcher_environment_required,
             knowop_session_environment=runtime.knowop_session_environment,
+            knowop_shutdown_grace_seconds=runtime.knowop_shutdown_grace_seconds,
+            knowop_manage_host=runtime.knowop_manage_host,
             native={
                 "priml": {"overrides": tuple(args.override)},
                 "sagent": {"args": tuple(args.sagent_arg)},
@@ -81,17 +90,20 @@ def main(argv: list[str] | None = None) -> int:
             targets=runtime.targets,
             default_target=runtime.default_target,
             native_runtimes=runtime.native_runtimes,
+            require_native_runtimes=(
+                args.executor == "knowop" or runtime.require_native_runtimes
+            ),
         ),
         treatments=treatments,
         receipt_dir=args.output_dir / "receipts",
+        require_all_treatments=not args.submit_only and args.treatment is None,
     )
     print(f"evaluation={result.report.evaluation}")
     print(f"winner={result.report.winner or 'undetermined'}")
-    # KnowOp submits an asynchronous Sagent session.  ``submitted`` is a
-    # successful native launch, even though its final campaign result is not
-    # available yet.  The caller can inspect the receipt/session id and run a
-    # later collection step.
-    accepted = {"complete", "submitted"}
+    # A normal evaluation is successful only after the native session reaches
+    # its terminal result. Asynchronous submission is an explicit operator
+    # choice via --submit-only and must not be mistaken for completed evidence.
+    accepted = {"submitted"} if args.submit_only else {"complete"}
     return 0 if all(receipt.status in accepted for receipt in result.receipts) else 1
 
 

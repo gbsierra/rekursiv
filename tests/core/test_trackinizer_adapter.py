@@ -72,6 +72,10 @@ def test_native_command_must_return_object_json(tmp_path, monkeypatch):
 
 
 def test_target_preflight_requires_ready_native_environment(tmp_path, monkeypatch):
+    executable = tmp_path / "trackinizer"
+    executable.write_text("#!/bin/sh\n")
+    executable.chmod(0o755)
+
     def fake_run(command, **kwargs):
         assert command[-4:] == ["--engine", "pglite", "--datadir", str(tmp_path / "db")]
         return type("Result", (), {"stdout": '{"ready": true, "build": "abc"}\n'})()
@@ -88,7 +92,7 @@ def test_target_preflight_requires_ready_native_environment(tmp_path, monkeypatc
     monkeypatch.setattr(trackinizer, "urlopen", lambda *args, **kwargs: Response())
     identity = trackinizer.inspect_trackinizer_target(
         trackinizer.TrackinizerTarget(
-            command=("trackinizer",),
+            command=(str(executable),),
             database_args=("--engine", "pglite", "--datadir", str(tmp_path / "db")),
             profile="campaign",
             url="http://127.0.0.1:8765",
@@ -111,3 +115,158 @@ def test_target_trax_invocation_isolates_target_from_launcher_pythonpath():
     assert target.trax_invocation() == (
         "env -u PYTHONPATH /opt/trackinizer/.venv/bin/trax"
     )
+
+
+def test_target_trax_invocation_pins_url_and_profile():
+    target = trackinizer.TrackinizerTarget(
+        command=("trackinizer",),
+        trax_command=("/opt/trackinizer/.venv/bin/trax",),
+        database_args=("--engine", "pglite"),
+        profile="local-systemone",
+        url="http://127.0.0.1:8765",
+    )
+
+    assert target.trax_invocation() == (
+        "env TRACKINIZER_URL=http://127.0.0.1:8765 "
+        "TRACKINIZER_PROFILE=local-systemone /opt/trackinizer/.venv/bin/trax"
+    )
+
+
+def test_target_trax_invocation_pins_token_file_without_exposing_token(tmp_path):
+    target = trackinizer.TrackinizerTarget(
+        command=("trackinizer",),
+        trax_command=("/opt/trackinizer/.venv/bin/trax",),
+        database_args=("--engine", "pglite"),
+        profile="baseline",
+        url="http://127.0.0.1:8765",
+        service_key_name="campaign",
+        service_key_dir=tmp_path / "keys",
+    )
+
+    invocation = target.trax_invocation()
+    assert f"TRACKINIZER_TOKEN_FILE={tmp_path / 'keys' / 'campaign'}" in invocation
+    assert "api_key" not in invocation
+
+
+def test_target_readiness_probe_uses_the_declared_native_profile(tmp_path, monkeypatch):
+    executable = tmp_path / "trackinizer"
+    executable.write_text("#!/bin/sh\n")
+    executable.chmod(0o755)
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs["env"]))
+        return type("Result", (), {"stdout": "4\n"})()
+
+    monkeypatch.setattr(trackinizer.subprocess, "run", fake_run)
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return b'{"version": "test"}'
+
+    monkeypatch.setattr(trackinizer, "urlopen", lambda *args, **kwargs: Response())
+    result = trackinizer.inspect_trackinizer_target(
+        trackinizer.TrackinizerTarget(
+            command=(str(executable),),
+            trax_command=("trax", "--profile", "graph"),
+            trax_environment_unset=("PYTHONPATH",),
+            database_args=("--engine", "pglite"),
+            profile="graph",
+            url="http://127.0.0.1:8891",
+            service_key_name="campaign",
+            service_key_dir=tmp_path / "keys",
+            readiness_kind="Belief",
+            readiness_min_rows=1,
+        ),
+        evidence_dir=tmp_path / "evidence",
+        environment={"PYTHONPATH": "wrong"},
+    )
+    assert result["readiness_probe"] == {"kind": "Belief", "rows": 1}
+    assert calls[0][0] == ["trax", "--profile", "graph", "belief", "--format", "ids", "--limit", "1"]
+    assert "PYTHONPATH" not in calls[0][1]
+    assert calls[0][1]["TRACKINIZER_TOKEN_FILE"] == str(tmp_path / "keys" / "campaign")
+
+
+def test_isolated_datadir_is_unique_to_each_evidence_directory(tmp_path):
+    target = trackinizer.TrackinizerTarget(
+        command=("/opt/trackinizer",),
+        database_args=("--engine", "pglite", "--datadir", "/opt/shared"),
+        isolate_datadir_per_run=True,
+    )
+    adapter = trackinizer.TrackinizerLifecycleAdapter(target)
+
+    first = adapter._deployment.database_args_for_run(tmp_path / "run-a")
+    second = adapter._deployment.database_args_for_run(tmp_path / "run-b")
+
+    assert first[-1] == str((tmp_path / "run-a" / "trackinizer-data").resolve())
+    assert second[-1] == str((tmp_path / "run-b" / "trackinizer-data").resolve())
+    assert first[-1] != second[-1]
+
+
+def test_lifecycle_adapter_delegates_native_phases(tmp_path, monkeypatch):
+    target = trackinizer.TrackinizerTarget(
+        command=("trackinizer",),
+        database_args=("--engine", "pglite"),
+        url="http://127.0.0.1:8765",
+            capabilities=(
+                "trackinizer.environment_lifecycle.v1",
+                "trackinizer.logical_restore.v1",
+            ),
+    )
+    export = tmp_path / "initial.jsonl"
+    export.write_text("export\n", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(trackinizer, "validate_trackinizer_target", lambda value: calls.append("validate"))
+    monkeypatch.setattr(trackinizer, "probe_trackinizer_server", lambda *args, **kwargs: {"ok": True})
+    monkeypatch.setattr(
+        trackinizer,
+        "initialize_trackinizer_environment",
+        lambda *args, **kwargs: calls.append("prepare") or {"ready": True},
+    )
+    monkeypatch.setattr(
+        trackinizer,
+        "restore_trackinizer_export",
+        lambda *args, **kwargs: calls.append("restore") or {"restored": True},
+    )
+    monkeypatch.setattr(
+        trackinizer,
+        "inspect_trackinizer_target",
+        lambda *args, **kwargs: calls.append("inspect") or {"ready": True},
+    )
+    adapter = trackinizer.TrackinizerLifecycleAdapter(target, initial_export=export)
+    assert adapter.preflight()["server"] == {"ok": True}
+    assert adapter.prepare(evidence_dir=tmp_path / "evidence")["ready"] is True
+    assert adapter.restore(evidence_dir=tmp_path / "evidence")["restored"] is True
+    assert adapter.inspect(evidence_dir=tmp_path / "evidence")["ready"] is True
+    assert calls == ["validate", "prepare", "restore", "inspect"]
+
+
+def test_restore_starts_server_only_after_native_restore(tmp_path, monkeypatch):
+    target = trackinizer.TrackinizerTarget(
+        command=("trackinizer",),
+        database_args=("--engine", "pglite"),
+        url="http://127.0.0.1:8765",
+        start_server=True,
+    )
+    export = tmp_path / "initial.jsonl"
+    export.write_text("export\n", encoding="utf-8")
+    calls = []
+    adapter = trackinizer.TrackinizerLifecycleAdapter(target, initial_export=export)
+    adapter._active_database_args = target.database_args
+    monkeypatch.setattr(
+        trackinizer,
+        "restore_trackinizer_export",
+        lambda *args, **kwargs: calls.append("restore") or {"restored": True},
+    )
+    monkeypatch.setattr(
+        adapter._deployment,
+        "ensure_server",
+        lambda **kwargs: calls.append("server"),
+    )
+
+    adapter.restore(evidence_dir=tmp_path / "evidence")
+
+    assert calls == ["restore", "server"]

@@ -41,6 +41,12 @@ class TargetExecutionContext(Protocol):
     def execution_context(self) -> Mapping[str, str]: ...
 
 
+class TargetExecutionEnvironment(Protocol):
+    """Native-owned non-secret environment required by target tools."""
+
+    def execution_environment(self) -> Mapping[str, str]: ...
+
+
 class TargetPreflight(Protocol):
     """Optional validation before a native execution begins."""
 
@@ -76,6 +82,7 @@ __all__ = [
     "TargetArtifactCollection",
     "TargetEndpoint",
     "TargetExecutionContext",
+    "TargetExecutionEnvironment",
     "TargetIdentity",
     "TargetInspection",
     "TargetPreflight",

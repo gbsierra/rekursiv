@@ -14,14 +14,21 @@ from campaigns.core.evidence import (
 )
 from campaigns.core.definitions.integrations import IntegrationSpec
 from campaigns.core.runtime.integrations import validate_integrations
-from campaigns.core.adapters.knowop import KnowOpRunResult, KnowOpRunSpec, run_knowop
+from campaigns.core.adapters.knowop import KnowOpRunResult, KnowOpRunSpec, run_knowop, validate_knowop_connection
+from campaigns.core.adapters.sagent import tool_args
 from campaigns.core.adapters.trackinizer import (
+    TrackinizerLifecycleAdapter,
     TrackinizerTarget,
     inspect_trackinizer_target,
     probe_trackinizer_server,
 )
 from campaigns.core.runtime.execution import NativeRunOptions, run, run_native
-from campaigns.core.adapters.priml import NativeExperimentRef, NativeRunArtifacts, build_native_command
+from campaigns.core.adapters.priml import (
+    NativeExperimentRef,
+    NativeRunArtifacts,
+    build_native_command,
+    validate_native_factory,
+)
 from campaigns.core.runtime.pipeline import (
     CampaignExecution,
     CampaignContext,
@@ -36,7 +43,7 @@ from campaigns.core.runtime.native import KnowOpExecutor, PriMLExecutor, native_
 from campaigns.core.runtime.native_runtime import validate_native_runtime, validate_native_runtimes
 from campaigns.core.definitions.native import NativeRuntimeTarget
 from campaigns.core.evaluation.reports import EvalReport, build_report, write_report
-from campaigns.core.adapters.trackinizer_runtime import load_runtime_binding
+from campaigns.core.adapters.runtime_manifest import load_runtime_binding
 from campaigns.core.definitions.loaders import (
     load_benchmark,
     load_eval,
@@ -50,6 +57,7 @@ __all__ = [
     "NativeRunArtifacts",
     "IntegrationSpec",
     "build_native_command",
+    "validate_native_factory",
     "NativeRunOptions",
     "run_native",
     "git_revision",
@@ -57,7 +65,10 @@ __all__ = [
     "KnowOpRunResult",
     "KnowOpRunSpec",
     "run_knowop",
+    "validate_knowop_connection",
+    "tool_args",
     "TrackinizerTarget",
+    "TrackinizerLifecycleAdapter",
     "inspect_trackinizer_target",
     "probe_trackinizer_server",
     "run",
