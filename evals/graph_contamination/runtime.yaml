@@ -1,0 +1,148 @@
+schema: rekursiv.runtime.v1
+require_native_runtimes: true
+
+# Machine-local paths live in runtime.local.yaml (gitignored).
+# Copy runtime.example.yaml to runtime.local.yaml and fill in your local values.
+input_paths:
+  campaign_context: ${GRAPH_CONTAMINATION_CONTEXT}
+  contamination_manifest: ${REKURSIV_ROOT}/inputs/trackinizer/graph_contamination/datasets/oscillator-v1/contamination-manifest-20261204.json
+  contamination_initial_export: ${REKURSIV_ROOT}/inputs/trackinizer/graph_contamination/datasets/oscillator-v1/contaminated-20261204.jsonl
+
+values:
+  # Use the connected local campaign host; do not pass it through --on.
+  knowop_placement: current
+  cwd: ${REKURSIV_ROOT}
+
+knowop:
+  profile: alpha.knowop.ai
+  host: ${KNOWOP_HOST}
+  remote_cwd: ${REKURSIV_ROOT}
+  filesystem_scope: shared
+  network_scope: loopback
+  session_environment: prompt
+  shutdown_grace_seconds: 90
+  connection_check: true
+  manage_host: true
+  trackinizer:
+    repository: ${TRACKINIZER_KNOWOP_REPO}
+    revision: 9d44b508
+
+native_runtimes:
+  knowop:
+    owner: knowop
+    repository: ${KNOWOP_REPO}
+    revision: 3a33e070379a2ece05c1244ad6b8789a191ea2f0
+    python: ${KNOWOP_PYTHON}
+    executable: ${KNOWOP_REPO}/.venv/bin/knowop
+    source_paths:
+      - ${KNOWOP_REPO}
+      - ${TRACKINIZER_KNOWOP_REPO}
+    imports:
+      - knowop.cli
+    capabilities:
+      - knowop.process_environment.v1
+    source_branch: codex/trackinizer-knowop-runtime
+  sagent:
+    owner: sagent
+    repository: ${SAGENT_REPO}
+    revision: d0b24ae6cc15d62d84dd99a1de07cff8515db66c
+    python: ${KNOWOP_PYTHON}
+    source_paths:
+      - ${SAGENT_REPO}
+    imports:
+      - sagent.host
+      - sagent.providers.openai.sub
+  priml:
+    owner: priml
+    repository: ${PRIML_REPO}
+    revision: 19b9a6d225bb699575a00ac9635e924af7ca4565
+    python: ${PRIML_PYTHON}
+    source_paths:
+      - ${REKURSIV_ROOT}
+      - ${PRIML_REPO}
+    imports:
+      - priml
+    allowed_untracked_prefixes:
+      - .scratch/
+      - priml/baselines/oscillator/campaign_
+
+launcher_environment:
+  inherit:
+    - HOME
+    - PATH
+    - XDG_CONFIG_HOME
+    - XDG_STATE_HOME
+    - USER
+    - LANG
+    - LC_ALL
+  required:
+    - HOME
+    - PATH
+  values:
+    PYTHONPATH: ${TRACKINIZER_KNOWOP_REPO}:${SAGENT_REPO}
+
+trackinizer_targets:
+  baseline:
+    repository: ${TRACKINIZER_BASELINE_REPO}
+    revision: 9e4de8d05a8da51e3d5da7369c0f39de16ed5ff0
+    source_branch: feature/graph-targets-v2
+    capabilities:
+      - trackinizer.environment_lifecycle.v1
+      - trackinizer.logical_restore.v1
+    command:
+      - ${TRACKINIZER_BASELINE_REPO}/.venv/bin/trackinizer
+    trax_command:
+      - ${TRACKINIZER_BASELINE_REPO}/.venv/bin/trax
+    trax_environment_unset:
+      - PYTHONPATH
+    database_args:
+      - --engine
+      - pglite
+      - --datadir
+      - ${SCRATCH_DIR}/evals/graph-contamination/baseline
+    profile: rekursiv-graph-contamination-baseline
+    url: http://127.0.0.1:8892
+    graph: graph-contamination-baseline
+    auth_mode: authenticated
+    start_server: true
+    config_home: ${SCRATCH_DIR}/evals/graph-contamination/baseline/config
+    service_key_name: baseline-campaign
+    service_key_dir: ${SCRATCH_DIR}/evals/graph-contamination/baseline/service-keys
+    isolate_datadir_per_run: true
+    readiness_kind: Belief
+    readiness_min_rows: 1
+    lifecycle:
+      initial_export: ${REKURSIV_ROOT}/inputs/trackinizer/graph_contamination/datasets/oscillator-v1/contaminated-20261204.jsonl
+      final_export: true
+  bounded:
+    repository: ${TRACKINIZER_BOUNDED_REPO}
+    revision: 3f1d0a2e1b59f8ab4c72cf94cc2ea7e25e6621e2
+    source_branch: dp-bounded-influence-integrated-20261209
+    capabilities:
+      - trackinizer.environment_lifecycle.v1
+      - trackinizer.logical_restore.v1
+    command:
+      - ${TRACKINIZER_BOUNDED_REPO}/.venv/bin/trackinizer
+    trax_command:
+      - ${TRACKINIZER_BOUNDED_REPO}/.venv/bin/trax
+    trax_environment_unset:
+      - PYTHONPATH
+    database_args:
+      - --engine
+      - pglite
+      - --datadir
+      - ${SCRATCH_DIR}/evals/graph-contamination/bounded
+    profile: rekursiv-graph-contamination-bounded
+    url: http://127.0.0.1:8891
+    graph: graph-contamination-bounded
+    auth_mode: authenticated
+    start_server: true
+    config_home: ${SCRATCH_DIR}/evals/graph-contamination/bounded/config
+    service_key_name: dp-campaign
+    service_key_dir: ${SCRATCH_DIR}/evals/graph-contamination/bounded/service-keys
+    isolate_datadir_per_run: true
+    readiness_kind: Belief
+    readiness_min_rows: 1
+    lifecycle:
+      initial_export: ${REKURSIV_ROOT}/inputs/trackinizer/graph_contamination/datasets/oscillator-v1/contaminated-20261204.jsonl
+      final_export: true

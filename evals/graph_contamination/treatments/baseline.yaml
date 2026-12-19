@@ -1,0 +1,15 @@
+schema: rekursiv.treatment.v1
+name: baseline
+description: Native Trackinizer baseline treatment.
+binding:
+  native:
+    arm: baseline
+  runtime:
+    target: baseline
+  lifecycle:
+    - preflight
+    - prepare
+    - restore
+    - inspect
+    - collect_artifacts
+prompt: ../prompts/baseline.md

@@ -1,0 +1,18 @@
+schema: rekursiv.inputs.v1
+campaign: oscillator
+
+# These paths are supplied by the campaign operator and are deliberately not
+# copied into the campaign package. The graph is an input, not a benchmark
+# implementation owned by this campaign.
+inputs:
+  campaign_context:
+    kind: context-bundle
+    required: true
+    source: operator
+    owner: operator
+  trackinizer_graph:
+    kind: graph
+    required: true
+    source: operator
+    owner: operator
+    treatment_dependent: true

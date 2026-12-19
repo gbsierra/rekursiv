@@ -1,0 +1,58 @@
+schema: rekursiv.oscillator-candidate-catalog.v1
+substrate: oscillator-transfer-v0.1
+parent_factory: priml.baselines.oscillator.experiments:exp031
+
+# Native PriML recipes the swarm may inspect or use as parents. A new
+# candidate must be a real typed child recipe in the assigned PriML workspace.
+recipes:
+  - name: dlinear
+    factory: priml.baselines.oscillator.experiments:exp031
+    parent: priml.baselines.oscillator.experiments:exp030
+    change: 2400 optimizer updates on the transfer-benchmark DLinear control
+  - name: ridge-correction
+    factory: priml.baselines.oscillator.experiments:exp032
+    parent: priml.baselines.oscillator.experiments:exp031
+    change: affine correction of the cheap simulator
+  - name: rbf-correction
+    factory: priml.baselines.oscillator.experiments:exp033
+    parent: priml.baselines.oscillator.experiments:exp032
+    change: nonlinear RBF correction
+  - name: sparse-force-library
+    factory: priml.baselines.oscillator.experiments:exp034
+    parent: priml.baselines.oscillator.experiments:exp031
+    change: fixed sparse force-library search
+  - name: history-network
+    factory: priml.baselines.oscillator.experiments:exp035
+    parent: priml.baselines.oscillator.experiments:exp031
+    change: two nonlinear gated history blocks
+  - name: patch-attention
+    factory: priml.baselines.oscillator.experiments:exp036
+    parent: priml.baselines.oscillator.experiments:exp035
+    change: patch-attention sequence block
+  - name: recurrent-history
+    factory: priml.baselines.oscillator.experiments:exp037
+    parent: priml.baselines.oscillator.experiments:exp036
+    change: recurrent sequence block
+
+allowed_child_changes:
+  - model architecture or block composition
+  - optimizer and update schedule
+  - training-data usage within the declared protocol
+  - simulator correction or force-library composition
+  - sequence geometry when the protocol remains valid
+  - a reasoned combination of previously tested changes
+
+required_candidate_evidence:
+  - parent factory or parent Trackinizer Experiment
+  - proposed change and prediction
+  - exact source revision and native command
+  - unique output directory
+  - native metrics and terminal status
+  - result artifact and failure details when applicable
+
+forbidden:
+  - invented Configgle or CLI fields
+  - changing scoring, holdouts, or failure accounting
+  - using exp_smoke as a research result
+  - using exp040 as a short single-candidate run
+  - claiming a score without a native result artifact

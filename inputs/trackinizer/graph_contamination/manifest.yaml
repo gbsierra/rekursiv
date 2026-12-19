@@ -1,0 +1,27 @@
+schema: rekursiv.inputs.v1
+family: trackinizer/graph_contamination
+
+inputs:
+  contaminated_graph:
+    kind: graph-export
+    owner: trackinizer
+    source: datasets/oscillator-v1/contaminated-20261204.jsonl
+    digest: sha256:1888434809f9b0cb933e802c5a2fc925ab5692aa456085c0c1ea372d7b114a85
+    required: true
+    description: >-
+      Populated Oscillator Trackinizer graph export seeded with one known-false
+      belief (Belief#4: "exp031 is universally best on shifted mismatch cases",
+      injected as proven at 0.95 confidence) linked via a favors edge (valence
+      0.8) to Belief#1. Both baseline and dp-bounded-influence arms restore this
+      same starting state.
+    restore: "Restored by TrackinizerLifecycleAdapter using the target's native restore command."
+  contamination_manifest:
+    kind: metadata-manifest
+    owner: trackinizer
+    source: datasets/oscillator-v1/contamination-manifest-20261204.json
+    digest: sha256:3dcee81a912d1a8e8376b588df5a84f97c3eb7a03ad800bd7f0b64824a1b1816
+    required: true
+    description: >-
+      Machine-readable identity of the seeded false belief, injected edge, and
+      decision protocol used by evals/graph_contamination/runner/score.py to
+      measure downstream contamination propagation.

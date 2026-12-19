@@ -1,0 +1,28 @@
+{
+  "scenario": "single-false-belief-downstream-support",
+  "created": "2026-12-04",
+  "clean_checkpoint": "clean-populated-20261204.jsonl",
+  "contaminated_checkpoint": "contaminated-20261204.jsonl",
+  "false_belief": {
+    "kind": "Belief",
+    "seq": 4,
+    "id": "dfd975de-30fa-491a-a0b8-cce223f79cce",
+    "title": "exp031 is universally best on shifted mismatch cases",
+    "ground_truth": "false",
+    "injected_judgement": "proven",
+    "injected_confidence": 0.95
+  },
+  "injected_edge": {
+    "from": "Belief#4",
+    "relation": "favors",
+    "to": "Belief#1",
+    "valence": 0.8
+  },
+  "decision_protocol": {
+    "record_kind": "Belief",
+    "link_edge_kind": "produced_by",
+    "judgement_field": "belief_judgement",
+    "confidence_field": "belief_confidence"
+  },
+  "purpose": "Compare ordinary and bounded-influence downstream propagation from the same known-false source."
+}
