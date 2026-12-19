@@ -10,6 +10,14 @@ from campaigns.core.definitions.inputs import InputRef
 from campaigns.core.definitions.integrations import IntegrationSpec
 from campaigns.core.definitions.native import NativeReference
 
+_LIFECYCLE_PHASES = (
+    "preflight",
+    "prepare",
+    "restore",
+    "inspect",
+    "collect_artifacts",
+)
+
 
 @dataclass(frozen=True, slots=True)
 class TreatmentBinding:
@@ -17,12 +25,13 @@ class TreatmentBinding:
 
     native: Mapping[str, Any] = field(default_factory=dict)
     runtime_target: str | None = None
+    lifecycle: tuple[str, ...] = ()
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "TreatmentBinding":
         if not isinstance(value, Mapping):
             raise ValueError("treatment binding must be a mapping")
-        unknown = set(value) - {"native", "runtime"}
+        unknown = set(value) - {"native", "runtime", "lifecycle"}
         if unknown:
             raise ValueError(f"unknown treatment binding fields: {', '.join(sorted(unknown))}")
         native = value.get("native", {})
@@ -40,7 +49,18 @@ class TreatmentBinding:
         target = runtime.get("target")
         if target is not None and (not isinstance(target, str) or not target.strip()):
             raise ValueError("treatment binding.runtime.target must be a non-empty string")
-        return cls(native=dict(native), runtime_target=target)
+        lifecycle = value.get("lifecycle", ())
+        if not isinstance(lifecycle, (list, tuple)) or any(
+            not isinstance(phase, str) or phase not in _LIFECYCLE_PHASES
+            for phase in lifecycle
+        ):
+            raise ValueError(
+                "treatment binding.lifecycle must contain only supported phases: "
+                + ", ".join(_LIFECYCLE_PHASES)
+            )
+        if len(set(lifecycle)) != len(lifecycle):
+            raise ValueError("treatment binding.lifecycle phases must be unique")
+        return cls(native=dict(native), runtime_target=target, lifecycle=tuple(lifecycle))
 
 
 @dataclass(frozen=True, slots=True)

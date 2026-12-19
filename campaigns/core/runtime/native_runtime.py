@@ -8,6 +8,7 @@ before a campaign can launch.
 from __future__ import annotations
 
 import os
+import hashlib
 import subprocess
 from pathlib import Path
 
@@ -25,12 +26,47 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
         dirty = subprocess.check_output(
             ["git", "-C", str(target.repository), "status", "--porcelain"], text=True
         ).strip()
+        untracked = subprocess.check_output(
+            [
+                "git", "-C", str(target.repository), "ls-files",
+                "--others", "--exclude-standard",
+            ],
+            text=True,
+        ).strip()
     except (OSError, subprocess.CalledProcessError) as error:
         raise RuntimeError(f"could not inspect {target.owner} runtime: {error}") from error
     if head != target.revision:
         raise RuntimeError(f"{target.owner} revision mismatch: {head} != {target.revision}")
-    if dirty and not target.allow_dirty:
-        raise RuntimeError(f"{target.owner} runtime repository has unapproved changes")
+    if dirty:
+        untracked_paths = tuple(path for path in untracked.splitlines() if path)
+        unexpected = tuple(
+            path
+            for path in untracked_paths
+            if not any(
+                path == prefix.rstrip("/") or path.startswith(prefix)
+                for prefix in target.allowed_untracked_prefixes
+            )
+        )
+        if unexpected:
+            raise RuntimeError(
+                f"{target.owner} dirty runtime has untracked files: {', '.join(unexpected)}"
+            )
+        patch = subprocess.check_output(
+            ["git", "-C", str(target.repository), "diff", "--binary", "HEAD"]
+        )
+        if patch and not target.allow_dirty:
+            raise RuntimeError(f"{target.owner} runtime repository has unapproved changes")
+        if patch:
+            if not target.approved_dirty_patch_sha256:
+                raise RuntimeError(
+                    f"{target.owner} dirty runtime needs approved_dirty_patch_sha256"
+                )
+            observed = hashlib.sha256(patch).hexdigest()
+            if observed != target.approved_dirty_patch_sha256:
+                raise RuntimeError(
+                    f"{target.owner} dirty patch mismatch: {observed} != "
+                    f"{target.approved_dirty_patch_sha256}"
+                )
     if target.executable is not None and not target.executable.is_file():
         raise FileNotFoundError(f"{target.owner} executable does not exist: {target.executable}")
     if target.python is not None and not target.python.is_file():
@@ -49,6 +85,11 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
     try:
         subprocess.run(
             [str(target.python), "-c", code],
+            # Do not let the caller's current checkout win over the manifest's
+            # declared source paths via Python's implicit ``sys.path[0]``.
+            # Otherwise a campaign launched from another Trackinizer
+            # worktree can silently validate the wrong native package.
+            cwd=str(target.repository),
             env=environment,
             check=True,
             capture_output=True,
@@ -67,4 +108,23 @@ def validate_native_runtimes(targets: dict[str, NativeRuntimeTarget]) -> None:
             raise RuntimeError(f"native runtime {name!r} is invalid: {error}") from error
 
 
-__all__ = ["validate_native_runtime", "validate_native_runtimes"]
+def require_capabilities(
+    provided: tuple[str, ...] | list[str] | set[str],
+    required: tuple[str, ...] | list[str] | set[str],
+    *,
+    owner: str,
+) -> None:
+    """Fail when an adapter's declared native requirements are unavailable.
+
+    Capability names are versioned contracts owned by the native repository.
+    The exact checkout revision remains the authoritative implementation
+    identity; branch names are only explanatory metadata.
+    """
+    missing = sorted(set(required) - set(provided))
+    if missing:
+        raise RuntimeError(
+            f"{owner} runtime is missing required capabilities: {', '.join(missing)}"
+        )
+
+
+__all__ = ["require_capabilities", "validate_native_runtime", "validate_native_runtimes"]

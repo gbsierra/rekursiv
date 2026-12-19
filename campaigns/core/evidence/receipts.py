@@ -25,6 +25,7 @@ class RunReceipt:
     metrics: Mapping[str, Any] = field(default_factory=dict)
     failure_reason: str | None = None
     eval_id: str | None = None
+    provenance: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.campaign_id.strip() or not self.run_id.strip():
