@@ -8,8 +8,7 @@ from typing import Any, Mapping, Protocol, TYPE_CHECKING
 from campaigns.core.evidence.receipts import RunReceipt
 
 if TYPE_CHECKING:
-    from campaigns.core.runtime.pipeline import CampaignContext, CampaignPackage, EvalPackage
-    from campaigns.core.definitions.eval import TreatmentDefinition
+    from campaigns.core.configs import CampaignEval
 
 
 @dataclass(frozen=True, slots=True)

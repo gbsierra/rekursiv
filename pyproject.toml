@@ -3,7 +3,11 @@ name = "rekursiv"
 version = "0.1.0"
 description = "Reproducible autonomous AI research campaigns"
 requires-python = ">=3.12"
-dependencies = ["PyYAML>=6.0"]
+dependencies = [
+    "PyYAML>=6.0",
+    "configgle>=1.4.3",
+    "treekle>=0.3.0",
+]
 
 [project.optional-dependencies]
 test = ["pytest>=8.0"]

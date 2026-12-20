@@ -5,9 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
-from campaigns.core.definitions.eval import EvalDefinition
+from treekle import to_plain
+
 from campaigns.core.evidence.receipts import RunReceipt
 from campaigns.core.evidence.artifacts import write_json
 
@@ -31,7 +32,7 @@ class EvalReport:
         return {
             "schema": "rekursiv.eval_report.v1",
             "evaluation": self.evaluation,
-            "rows": self.rows,
+            "rows": to_plain(self.rows, dialect="json"),
             "winner": self.winner,
             "higher_is_better": self.higher_is_better,
             "complete": self.complete,
@@ -39,14 +40,15 @@ class EvalReport:
 
 
 def build_report(
-    definition: EvalDefinition,
+    definition: Any,
     receipts: Iterable[RunReceipt],
     *,
     require_all_treatments: bool = False,
 ) -> EvalReport:
     """Aggregate numeric primary metrics without launching any native job."""
     grouped: dict[str, list[float]] = {}
-    expected = {treatment.name for treatment in definition.treatments}
+    raw_treatments = getattr(definition, "treatments", ())
+    expected = {treatment.name for treatment in raw_treatments}
     seen: set[str] = set()
     for receipt in receipts:
         if receipt.treatment is not None:

@@ -1,6 +1,6 @@
 import pytest
 
-from campaigns.core.runtime.budget import ExecutionBudget
+from campaigns.core.configs import ExecutionBudget
 
 
 def test_budget_parses_protocol_bounds_and_time_formats() -> None:
@@ -12,11 +12,15 @@ def test_budget_parses_protocol_bounds_and_time_formats() -> None:
     assert budget.max_cost_usd == 2
     assert budget.bounded_duration("8:00") == 480
     assert budget.bounded_duration("8m") == 480
-    long_budget = ExecutionBudget(max_duration_seconds=7200)
+    long_cfg = ExecutionBudget.Config()
+    long_cfg.max_duration_seconds = 7200
+    long_budget = long_cfg.make()
     assert long_budget.bounded_duration("1.5h") == 5400
 
 
 def test_budget_rejects_request_above_protocol_bound() -> None:
-    budget = ExecutionBudget(max_duration_seconds=600)
+    cfg = ExecutionBudget.Config()
+    cfg.max_duration_seconds = 600
+    budget = cfg.make()
     with pytest.raises(ValueError, match="exceeds eval max_duration_seconds"):
         budget.bounded_duration(601)

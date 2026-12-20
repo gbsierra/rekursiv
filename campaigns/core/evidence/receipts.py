@@ -1,11 +1,18 @@
-"""Stable receipts for one concrete campaign execution."""
+"""Stable receipts for one concrete campaign execution.
+
+Serialized with ``treekle`` (Rust core) using ``allow_imports=False`` so
+receipt inspection never executes module imports from untrusted payloads.
+"""
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+import warnings
+
+from treekle import ReadError, from_plain, to_plain
 
 from campaigns.core.evidence.artifacts import write_json
 
@@ -34,14 +41,40 @@ class RunReceipt:
             raise ValueError("receipt status must not be empty")
 
     def as_dict(self) -> dict[str, Any]:
-        return {"schema": "rekursiv.run_receipt.v1", **asdict(self)}
+        payload = to_plain(self, dialect="json", target=type(self))
+        assert isinstance(payload, dict)
+        return {
+            "schema": "rekursiv.run_receipt.v1",
+            "campaign_id": self.campaign_id,
+            "run_id": self.run_id,
+            "status": self.status,
+            "native_revisions": payload.get("native_revisions", {}),
+            "input_digests": payload.get("input_digests", {}),
+            "treatment": self.treatment,
+            "native_ids": payload.get("native_ids", {}),
+            "artifacts": payload.get("artifacts", {}),
+            "metrics": payload.get("metrics", {}),
+            "failure_reason": self.failure_reason,
+            "eval_id": self.eval_id,
+            "provenance": payload.get("provenance", {}),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "RunReceipt":
+        cleaned = {key: value for key, value in data.items() if key != "schema"}
+        return from_plain(cleaned, cls, allow_imports=False)
 
     def write(self, destination):
         return write_json(destination, self.as_dict())
 
 
 def load_receipts(directory: Path) -> tuple[RunReceipt, ...]:
-    """Load standard receipts from a staged eval output directory."""
+    """Load standard receipts from a staged eval output directory.
+
+    Uses ``treekle.from_plain(..., allow_imports=False)`` and warns with the
+    exact ``FieldPath`` failures on malformed receipts instead of silently
+    discarding them.
+    """
     if not directory.exists():
         return ()
     receipts: list[RunReceipt] = []
@@ -50,10 +83,17 @@ def load_receipts(directory: Path) -> tuple[RunReceipt, ...]:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if payload.get("schema") != "rekursiv.run_receipt.v1":
+        if not isinstance(payload, dict) or payload.get("schema") != "rekursiv.run_receipt.v1":
             continue
-        payload.pop("schema", None)
-        receipts.append(RunReceipt(**payload))
+        try:
+            receipts.append(RunReceipt.from_dict(payload))
+        except ReadError as error:
+            bad_paths = ", ".join(".".join(map(str, p)) or "<root>" for p in error.bad)
+            warnings.warn(
+                f"invalid receipt {path}: {bad_paths}",
+                UserWarning,
+                stacklevel=2,
+            )
     return tuple(receipts)
 
 

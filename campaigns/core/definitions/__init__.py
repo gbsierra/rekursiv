@@ -1,28 +1,19 @@
-"""Canonical campaign-level definition namespaces."""
+"""Typed reference records for campaigns."""
 
+from campaigns.core.definitions.inputs import InputRef
 from campaigns.core.definitions.integrations import IntegrationSpec
 from campaigns.core.definitions.native import (
     FactoryReference,
     NativeReference,
+    NativeRuntimeTarget,
     RepositoryReference,
 )
-from campaigns.core.definitions.eval import EvalDefinition, TreatmentBinding, TreatmentDefinition
-from campaigns.core.definitions.inputs import InputRef
-from campaigns.core.definitions.manifest import CampaignManifest, load_campaign_manifest
-from campaigns.core.definitions.campaign_loaders import load_eval, load_input_refs, load_treatment
 
 __all__ = [
-    "IntegrationSpec",
     "FactoryReference",
-    "CampaignManifest",
-    "EvalDefinition",
-    "TreatmentBinding",
-    "NativeReference",
     "InputRef",
-    "load_campaign_manifest",
-    "load_eval",
-    "load_input_refs",
-    "load_treatment",
+    "IntegrationSpec",
+    "NativeReference",
+    "NativeRuntimeTarget",
     "RepositoryReference",
-    "TreatmentDefinition",
 ]

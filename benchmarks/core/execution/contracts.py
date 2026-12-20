@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Protocol
 
+from treekle import to_plain
+
 from benchmarks.core.definitions.benchmark import BenchmarkCase, PanelDefinition
 
 
@@ -17,11 +19,9 @@ class ProvenanceRecord:
     runtime: Mapping[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
-        return {
-            "sources": dict(self.sources),
-            "inputs": dict(self.inputs),
-            "runtime": dict(self.runtime),
-        }
+        payload = to_plain(self, dialect="json", target=type(self))
+        assert isinstance(payload, dict)
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,21 +72,9 @@ class CaseEvaluationResult:
                 raise ValueError(f"benchmark case {name} must not be empty")
 
     def as_dict(self) -> dict[str, Any]:
-        return {
-            "schema": "rekursiv.case_evaluation_result.v1",
-            "benchmark": self.benchmark,
-            "panel": self.panel,
-            "case_id": self.case_id,
-            "split": self.split,
-            "status": self.status,
-            "validity": self.validity,
-            "metrics": dict(self.metrics),
-            "artifacts": dict(self.artifacts),
-            "trace": dict(self.trace),
-            "resource_usage": dict(self.resource_usage),
-            "provenance": dict(self.provenance),
-            "failure_reason": self.failure_reason,
-        }
+        payload = to_plain(self, dialect="json", target=type(self))
+        assert isinstance(payload, dict)
+        return {"schema": "rekursiv.case_evaluation_result.v1", **payload}
 
 
 class BenchmarkExecutor(Protocol):

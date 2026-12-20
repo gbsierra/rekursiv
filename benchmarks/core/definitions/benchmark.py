@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from treekle import to_plain
+
 from benchmarks.core.definitions.references import ScorerReference
 
 
@@ -171,6 +173,7 @@ class CaseSource:
     protected: bool = False
     provenance_refs: tuple[str, ...] = ()
     selector: str | None = None
+    metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.path.strip() or not self.id_field.strip() or not self.split.strip():
@@ -251,14 +254,9 @@ class BenchmarkSplit:
             raise ValueError("benchmark split target must not be negative")
 
     def as_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "status": self.status,
-            "source": self.source,
-            "suite": self.suite,
-            "protected": self.protected,
-            "target": self.target,
-        }
+        payload = to_plain(self, dialect="json", target=type(self))
+        assert isinstance(payload, dict)
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,6 +280,7 @@ class PanelDefinition:
     provenance_refs: tuple[str, ...] = ()
     category: str | None = None
     selection: Mapping[str, Any] = field(default_factory=dict)
+    manifest_path: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if not self.name.strip() or not self.objective.strip():
@@ -322,6 +321,11 @@ class BenchmarkDefinition:
     name: str
     objective: str
     components: tuple[BenchmarkComponent, ...]
+    # These identify the Rekursiv system and holistic measurement program that
+    # own this definition.  They are optional only while old prototypes are
+    # being migrated; new canonical manifests should provide both.
+    repo: str | None = None
+    topic: str | None = None
     scorer: ScorerReference | None = None
     aggregation: str = "mean"
     source_locks: Mapping[str, str] = field(default_factory=dict)
@@ -339,6 +343,10 @@ class BenchmarkDefinition:
     def __post_init__(self) -> None:
         if not self.name.strip() or not self.objective.strip():
             raise ValueError("benchmark name and objective must not be empty")
+        if (self.repo is None) != (self.topic is None):
+            raise ValueError("benchmark repo and topic must be declared together")
+        if self.repo is not None and (not self.repo.strip() or not self.topic.strip()):
+            raise ValueError("benchmark repo and topic must not be empty")
         if self.schema != "rekursiv.benchmark.v1":
             raise ValueError(f"unsupported benchmark schema: {self.schema}")
         if not self.components:

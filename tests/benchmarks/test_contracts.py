@@ -1,12 +1,8 @@
 import pytest
-import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 
-from campaigns.core.definitions import (
-    EvalDefinition,
-    InputRef,
-    TreatmentDefinition,
-)
+from campaigns.core.definitions import InputRef
 from benchmarks.core import (
     BenchmarkCase,
     BenchmarkCategory,
@@ -149,16 +145,18 @@ def test_benchmark_report_exposes_expected_and_observed_case_counts() -> None:
 
 
 def test_eval_can_combine_campaign_benchmark_and_inputs() -> None:
-    evaluation = EvalDefinition(
+    evaluation = SimpleNamespace(
         name="substrate-treatment",
         objective="compare two campaign treatments",
         campaign="campaigns/example",
         benchmark="research-capability",
         inputs=(InputRef("clean-start", "checkpoint", "inputs/craftax/v1"),),
         treatments=(
-            TreatmentDefinition("baseline", "native baseline"),
-            TreatmentDefinition("candidate", "new implementation"),
+            SimpleNamespace(name="baseline"),
+            SimpleNamespace(name="candidate"),
         ),
+        primary_metric="score",
+        higher_is_better=True,
     )
     report = build_report(
         evaluation,
@@ -170,90 +168,27 @@ def test_eval_can_combine_campaign_benchmark_and_inputs() -> None:
     assert report.winner == "candidate"
 
 
-def test_treatment_binding_is_preserved_as_declarative_data(tmp_path) -> None:
-    from campaigns.core import load_treatment
+def test_treatment_and_prompt_profiles_are_configgle_factories() -> None:
+    from campaigns.core.configs import IntegrationBinding, PromptProfile, TreatmentSpec
+    from campaigns.core.prompts.profiles import research_swarm_v1, systemone_aircopbench_v1
 
-    path = tmp_path / "treatment.yaml"
-    path.write_text(
-        """schema: rekursiv.treatment.v1
-name: bounded
-description: Bounded arm
-binding:
-  native:
-    arm: bounded
-  runtime:
-    target: bounded
-""",
-        encoding="utf-8",
+    treatment = TreatmentSpec.Config()
+    treatment.name = "bounded"
+    treatment.description = "Bounded arm"
+    integration = IntegrationBinding.Config()
+    integration.name = "trackinizer.systemone"
+    treatment.integrations = [integration]
+    built = treatment.make()
+    assert built.name == "bounded"
+    assert built.integrations[0].name == "trackinizer.systemone"
+
+    shared = research_swarm_v1().make()
+    systemone = systemone_aircopbench_v1().make()
+    assert isinstance(shared, PromptProfile)
+    assert len(systemone.blocks) > len(shared.blocks)
+    assert tuple(block.id for block in systemone.blocks[:4]) == tuple(
+        block.id for block in shared.blocks
     )
-    treatment = load_treatment(path)
-    assert treatment.binding.native["arm"] == "bounded"
-    assert treatment.binding.runtime_target == "bounded"
-
-
-def test_eval_prompt_profile_expands_before_eval_prompts(tmp_path) -> None:
-    from campaigns.core import load_eval
-
-    (tmp_path / "shared.md").write_text("shared\n", encoding="utf-8")
-    (tmp_path / "specific.md").write_text("specific\n", encoding="utf-8")
-    (tmp_path / "profile.yaml").write_text(
-        "schema: rekursiv.prompt_profile.v1\n"
-        "name: test.v1\n"
-        "blocks:\n"
-        "  - id: shared.v1\n"
-        "    kind: policy\n"
-        "    separator_before: \"\\n\"\n"
-        "    path: shared.md\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "eval.yaml").write_text(
-        "schema: rekursiv.eval.v1\n"
-        "name: profile-test\n"
-        "objective: test\n"
-        "benchmark: fixture\n"
-        "execution:\n"
-        "  prompt_profile: profile.yaml\n"
-        "  prompts: [specific.md]\n"
-        "treatments: []\n",
-        encoding="utf-8",
-    )
-
-    evaluation = load_eval(tmp_path / "eval.yaml")
-
-    assert tuple(path.name for path in evaluation.execution["prompts"]) == (
-        "shared.md",
-        "specific.md",
-    )
-    assert evaluation.execution["prompt_profile"].name == "profile.yaml"
-
-    from campaigns.core.runtime.pipeline import EvalPackage, _context_for
-
-    context = _context_for(
-        None,
-        EvalPackage(tmp_path, evaluation),
-        TreatmentDefinition("treatment", "test"),
-        None,
-    )
-    legacy_prompt = "\nshared\n\n\nspecific\n"
-    assert context.prompt == legacy_prompt
-    assert context.prompt_sha256 == hashlib.sha256(
-        legacy_prompt.encode("utf-8")
-    ).hexdigest()
-    assert context.execution is not None
-    assert context.execution.provenance["prompt_profile_block_owners"] == [None]
-
-    (tmp_path / "profile.yaml").write_text(
-        "schema: rekursiv.prompt_profile.v1\n"
-        "name: invalid.v1\n"
-        "blocks:\n"
-        "  - id: shared.v1\n"
-        "    kind: policy\n"
-        "    owner: []\n"
-        "    path: shared.md\n",
-        encoding="utf-8",
-    )
-    with pytest.raises(ValueError, match="owner"):
-        load_eval(tmp_path / "eval.yaml")
 
 
 def test_benchmark_loader_preserves_contract_metadata_and_rejects_unknown_fields(tmp_path) -> None:
@@ -513,6 +448,48 @@ def test_benchmark_runner_uses_qualified_panel_identity_and_reports_provenance()
 
     assert run.report.panels[0].panel == "investigation/shared-name"
     assert run.report.panels[0].provenance_refs == ("source-a",)
+
+
+def test_benchmark_identity_requires_repo_and_topic_pair() -> None:
+    definition = BenchmarkDefinition(
+        name="trackinizer-memory",
+        objective="test identity",
+        components=(BenchmarkComponent("memory", ("fixture:v1",)),),
+        repo="trackinizer",
+        topic="long_horizon_memory",
+    )
+    assert definition.repo == "trackinizer"
+    assert definition.topic == "long_horizon_memory"
+
+    with pytest.raises(ValueError, match="repo and topic"):
+        BenchmarkDefinition(
+            name="incomplete-identity",
+            objective="test identity",
+            components=(BenchmarkComponent("memory", ("fixture:v1",)),),
+            repo="trackinizer",
+        )
+
+
+def test_benchmark_loader_reads_repo_and_topic_identity(tmp_path) -> None:
+    from benchmarks.core import load_benchmark
+
+    path = tmp_path / "benchmark.yaml"
+    path.write_text(
+        """schema: rekursiv.benchmark.v1
+name: trackinizer-memory
+repo: trackinizer
+topic: long_horizon_memory
+objective: test identity loading
+components:
+  - name: memory
+    tasks: [fixture:v1]
+""",
+        encoding="utf-8",
+    )
+
+    definition = load_benchmark(path)
+    assert definition.repo == "trackinizer"
+    assert definition.topic == "long_horizon_memory"
 
 
 def test_cache_asset_verification_is_explicit_and_does_not_download(tmp_path) -> None:

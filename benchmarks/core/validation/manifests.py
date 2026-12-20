@@ -12,7 +12,9 @@ def validate_case_lineage(benchmark_path: Path, benchmark) -> None:
     checked: set[Path] = set()
     for panel in benchmark.panels:
         for reference in panel.case_manifests:
-            manifest_path = (benchmark_path.parent / reference).resolve()
+            origin = getattr(panel, "manifest_path", None)
+            base = origin.parent if isinstance(origin, Path) else benchmark_path.parent
+            manifest_path = (base / reference).resolve()
             if manifest_path.name != "cases.json" or manifest_path in checked:
                 continue
             checked.add(manifest_path)

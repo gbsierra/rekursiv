@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+from treekle import to_plain
+
 from benchmarks.core.definitions.benchmark import BenchmarkDefinition
 from benchmarks.core.execution.contracts import CaseEvaluationResult
 
@@ -29,14 +31,9 @@ class PanelReport:
     provenance_refs: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
-        return {
-            "panel": self.panel,
-            "cases": self.cases,
-            "valid_cases": self.valid_cases,
-            "invalid_cases": self.invalid_cases,
-            "metrics": self.metrics,
-            "provenance_refs": self.provenance_refs,
-        }
+        payload = to_plain(self, dialect="json", target=type(self))
+        assert isinstance(payload, dict)
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,15 +46,9 @@ class BenchmarkReport:
     observed_cases: int = 0
 
     def as_dict(self) -> dict[str, Any]:
-        return {
-            "schema": "rekursiv.benchmark_report.v1",
-            "benchmark": self.benchmark,
-            "panels": tuple(panel.as_dict() for panel in self.panels),
-            "complete": self.complete,
-            "unavailable_cases": self.unavailable_cases,
-            "expected_cases": self.expected_cases,
-            "observed_cases": self.observed_cases,
-        }
+        payload = to_plain(self, dialect="json", target=type(self))
+        assert isinstance(payload, dict)
+        return {"schema": "rekursiv.benchmark_report.v1", **payload}
 
     def write(self, destination) -> None:
         write_json(destination, self.as_dict())

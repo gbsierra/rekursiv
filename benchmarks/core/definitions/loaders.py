@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from treekle import from_plain
 import yaml
 
 from benchmarks.core.definitions.benchmark import (
@@ -30,7 +31,7 @@ def _reject_unknown(data: dict[str, Any], allowed: set[str], kind: str, path: Pa
 
 def load_benchmark(path: Path) -> BenchmarkDefinition:
     path, data = _read(path)
-    _reject_unknown(data, {"schema", "name", "version", "status", "objective", "runner", "acquisition", "source_lock", "source_locks", "source_manifest", "source_manifests", "generated_output", "smoke", "components", "panels", "suites", "categories", "provenance_manifest", "scorer", "aggregation"}, "benchmark", path)
+    _reject_unknown(data, {"schema", "name", "repo", "topic", "version", "status", "objective", "runner", "acquisition", "source_lock", "source_locks", "source_manifest", "source_manifests", "generated_output", "smoke", "components", "panels", "suites", "categories", "provenance_manifest", "scorer", "aggregation"}, "benchmark", path)
     if data.get("schema") != "rekursiv.benchmark.v1":
         raise ValueError(f"unsupported benchmark schema {data.get('schema')!r}: {path}")
     components = tuple(BenchmarkComponent(name=str(item["name"]), tasks=tuple(str(task) for task in item.get("tasks", []))) for item in data.get("components", []))
@@ -44,7 +45,7 @@ def load_benchmark(path: Path) -> BenchmarkDefinition:
     metadata = {key: data[key] for key in ("source_lock", "source_manifest", "source_manifests", "provenance_manifest", "generated_output", "smoke") if key in data}
     provenance_ref = data.get("provenance_manifest")
     provenance = load_provenance_manifest((path.parent / str(provenance_ref)).resolve()) if provenance_ref else ()
-    return BenchmarkDefinition(name=str(data["name"]), objective=str(data["objective"]), components=components, aggregation=str(data.get("aggregation", "mean")), source_locks=source_locks, schema=str(data["schema"]), version=data.get("version"), status=data.get("status"), runner=data.get("runner"), acquisition=data.get("acquisition"), metadata=metadata, panels=legacy_panels or tuple(panel for category in categories for panel in category.panels), suites=_suites_from_data(data.get("suites", {}), path), categories=categories, provenance=provenance)
+    return BenchmarkDefinition(name=str(data["name"]), objective=str(data["objective"]), components=components, repo=data.get("repo"), topic=data.get("topic"), aggregation=str(data.get("aggregation", "mean")), source_locks=source_locks, schema=str(data["schema"]), version=data.get("version"), status=data.get("status"), runner=data.get("runner"), acquisition=data.get("acquisition"), metadata=metadata, panels=legacy_panels or tuple(panel for category in categories for panel in category.panels), suites=_suites_from_data(data.get("suites", {}), path), categories=categories, provenance=provenance)
 
 
 def load_provenance_manifest(path: Path) -> tuple[ProvenanceEntry, ...]:
@@ -64,7 +65,9 @@ def load_provenance_manifest(path: Path) -> tuple[ProvenanceEntry, ...]:
         parents, metadata = value.get("parents", []), value.get("metadata", {})
         if not isinstance(parents, list) or not isinstance(metadata, dict):
             raise ValueError(f"provenance parents must be a list and metadata a mapping: {path}")
-        entries.append(ProvenanceEntry(id=str(value["id"]), kind=str(value["kind"]), name=str(value["name"]), uri=value.get("uri"), revision=value.get("revision"), license=value.get("license"), digest=value.get("digest"), parents=tuple(map(str, parents)), generator=value.get("generator"), transformation=value.get("transformation"), status=str(value.get("status", "declared")), metadata=metadata))
+        entry = from_plain(value, ProvenanceEntry, allow_imports=False)
+        entry.__post_init__()
+        entries.append(entry)
     return tuple(entries)
 
 
@@ -76,14 +79,14 @@ def load_panel_recipe(path: Path) -> PanelRecipe:
     inputs, steps = data.get("inputs", []), data.get("steps", [])
     if not isinstance(inputs, list) or not isinstance(steps, list):
         raise ValueError(f"panel recipe inputs and steps must be lists: {path}")
-    return PanelRecipe(name=str(data["name"]), inputs=tuple(map(str, inputs)), steps=tuple(map(str, steps)), output=data.get("output"))
+    return from_plain({key: value for key, value in data.items() if key != "schema"}, PanelRecipe, allow_imports=False)
 
 
 def load_panel_manifest(path: Path, *, category: str | None = None) -> PanelDefinition:
     path, data = _read(path)
     if data.get("schema") != "rekursiv.benchmark_panel.v1":
         raise ValueError(f"unsupported panel schema {data.get('schema')!r}: {path}")
-    return _panel_from_data(data, path, category=category or data.get("category"))
+    return _panel_from_data(data, path, category=category or data.get("category"), manifest_path=path)
 
 
 def load_category_manifest(path: Path) -> BenchmarkCategory:
@@ -119,7 +122,7 @@ def load_split_manifest(path: Path) -> tuple[BenchmarkSplit, ...]:
     for name, value in raw.items():
         if not isinstance(value, dict):
             raise ValueError(f"benchmark split entries must be mappings: {path}")
-        result.append(BenchmarkSplit(name=str(name), status=str(value.get("status", "ready")), source=value.get("source"), suite=value.get("suite"), protected=bool(value.get("protected", False)), target=int(value["target"]) if value.get("target") is not None else None))
+        result.append(from_plain({"name": name, **value}, BenchmarkSplit, allow_imports=False))
     return tuple(result)
 
 
@@ -137,14 +140,22 @@ def load_case_manifest(path: Path) -> CaseManifest:
         refs = item.get("provenance_refs", [])
         if not isinstance(refs, list):
             raise ValueError(f"case source provenance_refs must be a list: {path}")
-        sources.append(CaseSource(path=str(item["path"]), id_field=str(item.get("id_field", "case_id")), split=str(item["split"]), expected_count=int(item["expected_count"]), protected=bool(item.get("protected", False)), provenance_refs=tuple(map(str, refs)), selector=item.get("selector")))
+        sources.append(from_plain(item, CaseSource, allow_imports=False))
     refs = data.get("provenance_refs", [])
     if not isinstance(refs, list):
         raise ValueError(f"case manifest provenance_refs must be a list: {path}")
-    return CaseManifest(name=str(data["name"]), benchmark=str(data["benchmark"]), revision=str(data["revision"]), sources=tuple(sources), granularity=str(data.get("granularity", "case")), provenance_refs=tuple(map(str, refs)))
+    cleaned = {key: value for key, value in data.items() if key != "schema"}
+    cleaned["sources"] = sources
+    return from_plain(cleaned, CaseManifest, allow_imports=False)
 
 
-def _panel_from_data(value: Any, path: Path, *, category: str | None = None) -> PanelDefinition:
+def _panel_from_data(
+    value: Any,
+    path: Path,
+    *,
+    category: str | None = None,
+    manifest_path: Path | None = None,
+) -> PanelDefinition:
     if not isinstance(value, dict):
         raise ValueError(f"benchmark panels must be mappings: {path}")
     if "manifest" in value:
@@ -178,17 +189,14 @@ def _panel_from_data(value: Any, path: Path, *, category: str | None = None) -> 
     refs, selection = value.get("provenance_refs", []), value.get("selection", {})
     if not isinstance(refs, list) or not isinstance(selection, dict):
         raise ValueError(f"benchmark panel provenance_refs must be a list and selection a mapping: {path}")
-    return PanelDefinition(name=str(value["name"]), objective=str(value["objective"]), substrate=substrate, cases=tuple(_case_from_data(item, str(value.get("name", "")), path) for item in raw_cases), case_manifests=tuple(raw_manifests), executor=value.get("executor"), evaluator=value.get("evaluator"), acquisition=value.get("acquisition"), metrics=tuple(_metric_from_data(item, path) for item in raw_metrics), suites=_suites_from_data(value.get("suites", {}), path), resource_limits=dict(value.get("resource_limits", {})), metadata=dict(value.get("metadata", {})), substrates=substrates, recipe=recipe, provenance_refs=tuple(map(str, refs)), category=category, selection=dict(selection))
+    return PanelDefinition(name=str(value["name"]), objective=str(value["objective"]), substrate=substrate, cases=tuple(_case_from_data(item, str(value.get("name", "")), path) for item in raw_cases), case_manifests=tuple(raw_manifests), executor=value.get("executor"), evaluator=value.get("evaluator"), acquisition=value.get("acquisition"), metrics=tuple(_metric_from_data(item, path) for item in raw_metrics), suites=_suites_from_data(value.get("suites", {}), path), resource_limits=dict(value.get("resource_limits", {})), metadata=dict(value.get("metadata", {})), substrates=substrates, recipe=recipe, provenance_refs=tuple(map(str, refs)), category=category, selection=dict(selection), manifest_path=manifest_path or path)
 
 
 def _substrate_from_data(value: Any, path: Path) -> SubstrateReference:
     if not isinstance(value, dict):
         raise ValueError(f"benchmark panel substrates must contain mappings: {path}")
     _reject_unknown(value, {"owner", "name", "revision", "kind", "provenance_refs"}, "panel substrate", path)
-    refs = value.get("provenance_refs", [])
-    if not isinstance(refs, list):
-        raise ValueError(f"panel substrate provenance_refs must be a list: {path}")
-    return SubstrateReference(owner=str(value["owner"]), name=str(value["name"]), revision=value.get("revision"), kind=str(value.get("kind", "environment")), provenance_refs=tuple(map(str, refs)))
+    return from_plain(value, SubstrateReference, allow_imports=False)
 
 
 def _category_from_data(value: Any, path: Path) -> BenchmarkCategory:
@@ -224,7 +232,7 @@ def _metric_from_data(value: Any, path: Path) -> MetricDefinition:
     if not isinstance(value, dict):
         raise ValueError(f"benchmark panel metrics must contain strings or mappings: {path}")
     _reject_unknown(value, {"name", "direction", "required"}, "benchmark metric", path)
-    return MetricDefinition(name=str(value["name"]), direction=str(value.get("direction", "higher_is_better")), required=bool(value.get("required", True)))
+    return from_plain(value, MetricDefinition, allow_imports=False)
 
 
 def _suites_from_data(value: Any, path: Path) -> tuple[SuiteDefinition, ...]:
@@ -241,10 +249,7 @@ def _suites_from_data(value: Any, path: Path) -> tuple[SuiteDefinition, ...]:
         if not isinstance(item, dict):
             raise ValueError(f"benchmark suite entries must be mappings: {path}")
         _reject_unknown(item, {"name", "tier", "panels", "cases", "protected"}, "benchmark suite", path)
-        panels, cases = item.get("panels", []), item.get("cases", [])
-        if not isinstance(panels, list) or not isinstance(cases, list):
-            raise ValueError(f"benchmark suite panels and cases must be lists: {path}")
-        result.append(SuiteDefinition(name=str(item["name"]), tier=str(item["tier"]) if item.get("tier") is not None else None, panels=tuple(map(str, panels)), cases=tuple(map(str, cases)), protected=bool(item.get("protected", False))))
+        result.append(from_plain(item, SuiteDefinition, allow_imports=False))
     return tuple(result)
 
 
